@@ -101,7 +101,10 @@ def download_dataset(owner: str, dataset: str, dest_dir: str = "data/kaggle") ->
         Absolute path to *dest_dir* after the download.
     """
     _ensure_kaggle_credentials()
-    import kaggle  # noqa: PLC0415  (lazy import keeps kaggle optional at module load time)
+    # Imported here on purpose: `import kaggle` signs in to the Kaggle API as soon as
+    # it loads and fails without credentials. A top-level import would break every
+    # run that never downloads (client CSV loads, tests), so it stays in this function.
+    import kaggle  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     os.makedirs(dest_dir, exist_ok=True)
     logger.info("Downloading Kaggle dataset %s/%s …", owner, dataset)

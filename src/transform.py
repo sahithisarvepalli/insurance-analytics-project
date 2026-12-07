@@ -5,6 +5,7 @@ import os
 
 import pandas as pd
 
+from .paths import safe_path
 from .utils import get_engine, logger
 
 _PAID_AMOUNT_COL = "paid_amount"
@@ -139,12 +140,17 @@ def run_transform(output_dir: str = "outputs"):
     )
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
+    """Command-line entry point. Paths must stay inside the project folder."""
     ap = argparse.ArgumentParser(description="Run the insurance claims transformation pipeline.")
     ap.add_argument(
         "--output-dir",
         default="outputs",
         help="Directory to write output CSV files (default: outputs).",
     )
-    args = ap.parse_args()
-    run_transform(output_dir=args.output_dir)
+    args = ap.parse_args(argv)
+    run_transform(output_dir=safe_path(args.output_dir))
+
+
+if __name__ == "__main__":
+    main()

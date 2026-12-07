@@ -19,6 +19,8 @@ import os
 
 import pandas as pd
 
+from .paths import safe_path
+
 
 def _read_output(filename: str, output_dir: str = "outputs") -> pd.DataFrame | None:
     """Read a CSV from *output_dir*; return None if absent."""
@@ -175,7 +177,8 @@ def main(out, output_dir: str = "outputs", client_name: str = "Insurance Analyti
     print(f"[{client_name}] Wrote", out)
 
 
-if __name__ == "__main__":
+def cli(argv: list[str] | None = None) -> None:
+    """Command-line entry point. Paths must stay inside the project folder."""
     ap = argparse.ArgumentParser(
         description="Generate an insurance compliance Excel report from transform outputs."
     )
@@ -194,7 +197,12 @@ if __name__ == "__main__":
         default="Insurance Analytics",
         help="Client name for the report (default: Insurance Analytics).",
     )
-    args = ap.parse_args()
-    out_path = args.out or os.path.join(args.output_dir, "insurance_summary.xlsx")
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    main(out_path, output_dir=args.output_dir, client_name=args.client_name)
+    args = ap.parse_args(argv)
+    output_dir = safe_path(args.output_dir)
+    out_path = safe_path(args.out or os.path.join(args.output_dir, "insurance_summary.xlsx"))
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    main(out_path, output_dir=output_dir, client_name=args.client_name)
+
+
+if __name__ == "__main__":
+    cli()

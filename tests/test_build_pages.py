@@ -33,7 +33,6 @@ from src.build_pages import (
     encrypt_diagnostics,
     gather_clients,
     main,
-    safe_dir,
 )
 
 _GOOD_CHECKS = {
@@ -166,19 +165,6 @@ def test_index_escapes_client_name():
 
 def test_index_with_no_clients():
     assert "No client results in this run." in build_index_html([])
-
-
-def test_safe_dir_allows_paths_inside_base(tmp_path):
-    assert safe_dir("outputs/client_a", base=str(tmp_path)) == str(
-        tmp_path / "outputs" / "client_a"
-    )
-    assert safe_dir(".", base=str(tmp_path)) == str(tmp_path)
-
-
-@pytest.mark.parametrize("bad", ["..", "../other", "outputs/../../x", "/etc"])
-def test_safe_dir_rejects_paths_outside_base(tmp_path, bad):
-    with pytest.raises(ValueError, match="inside"):
-        safe_dir(bad, base=str(tmp_path))
 
 
 def test_main_site_rejects_path_outside_project(tmp_path, monkeypatch):

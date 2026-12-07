@@ -32,10 +32,13 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
+from .paths import safe_path
+
 # Use PEP 604 union types (X | Y) instead of typing.Optional
 
 
 try:
+    import plotly
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
@@ -212,6 +215,11 @@ def _fig_div(fig: go.Figure) -> str:
     )
 
 
+def _fig_card(fig: go.Figure) -> str:
+    """Wrap a Plotly figure in a dashboard card."""
+    return f'<div class="card">{_fig_div(fig)}</div>'
+
+
 # ── Chart builders ─────────────────────────────────────────────────────────────
 
 
@@ -302,7 +310,7 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_yaxes(tickprefix="$", row=1, col=1)
 
-    return metric_html + '<div class="card">' + _fig_div(fig) + "</div>"
+    return metric_html + _fig_card(fig)
 
 
 def _monthly_content(df: pd.DataFrame | None) -> str:
@@ -376,7 +384,7 @@ def _monthly_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_yaxes(tickprefix="$", row=1, col=1)
 
-    return '<div class="card">' + _fig_div(fig) + "</div>"
+    return _fig_card(fig)
 
 
 def _loss_ratio_content(df: pd.DataFrame | None) -> str:
@@ -482,7 +490,7 @@ def _loss_ratio_content(df: pd.DataFrame | None) -> str:
         fig.update_yaxes(ticksuffix="%", range=[0, 110], row=1, col=2)
     fig.update_xaxes(tickangle=-30)
 
-    return '<div class="card">' + _fig_div(fig) + "</div>"
+    return _fig_card(fig)
 
 
 def _network_content(df: pd.DataFrame | None) -> str:
@@ -534,7 +542,7 @@ def _network_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_yaxes(tickprefix="$", row=1, col=2)
 
-    return '<div class="card">' + _fig_div(fig) + "</div>"
+    return _fig_card(fig)
 
 
 def _diagnosis_content(df: pd.DataFrame | None) -> str:
@@ -586,7 +594,7 @@ def _diagnosis_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_xaxes(tickprefix="$", row=1, col=1)
 
-    return '<div class="card">' + _fig_div(fig) + "</div>"
+    return _fig_card(fig)
 
 
 def _model_content(metrics_text: str | None) -> str:
@@ -631,9 +639,7 @@ def _get_plotly_js_tag() -> str:
         package layout has changed.  Re-install with
         ``pip install 'plotly>=5.18.0,<6.0.0'``.
     """
-    import plotly as _plotly  # noqa: PLC0415
-
-    candidate = pathlib.Path(_plotly.__file__).parent / "package_data" / "plotly.min.js"
+    candidate = pathlib.Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
     if candidate.exists():
         js = candidate.read_text(encoding="utf-8")
         return f"<script>{js}</script>"
@@ -653,6 +659,27 @@ _TABS = [
     ("diagnosis", "🏥 Diagnosis"),
     ("model", "🤖 Model Metrics"),
 ]
+
+
+def _read_metrics(output_dir: str) -> str | None:
+    """Return the text of ``model_metrics.txt`` in *output_dir*, or None if absent."""
+    metrics_path = os.path.join(output_dir, "model_metrics.txt")
+    if not os.path.exists(metrics_path):
+        return None
+    with open(metrics_path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _build_tab_content(output_dir: str) -> dict[str, str]:
+    """Read the pipeline outputs in *output_dir* and return HTML for each tab."""
+    return {
+        "kpis": _kpis_content(_read_csv("kpis.csv", output_dir)),
+        "monthly": _monthly_content(_read_csv("monthly.csv", output_dir)),
+        "loss_ratio": _loss_ratio_content(_read_csv("loss_ratio.csv", output_dir)),
+        "network": _network_content(_read_csv("network_summary.csv", output_dir)),
+        "diagnosis": _diagnosis_content(_read_csv("diagnosis_summary.csv", output_dir)),
+        "model": _model_content(_read_metrics(output_dir)),
+    }
 
 
 def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BLUE) -> str:
@@ -678,26 +705,7 @@ def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BL
             "Install it with:  pip install 'plotly>=5.18.0,<6.0.0'"
         )
 
-    kpis_df = _read_csv("kpis.csv", output_dir)
-    monthly_df = _read_csv("monthly.csv", output_dir)
-    loss_ratio_df = _read_csv("loss_ratio.csv", output_dir)
-    network_df = _read_csv("network_summary.csv", output_dir)
-    diagnosis_df = _read_csv("diagnosis_summary.csv", output_dir)
-
-    metrics_text: str | None = None
-    metrics_path = os.path.join(output_dir, "model_metrics.txt")
-    if os.path.exists(metrics_path):
-        with open(metrics_path, encoding="utf-8") as fh:
-            metrics_text = fh.read()
-
-    tab_content_map = {
-        "kpis": _kpis_content(kpis_df),
-        "monthly": _monthly_content(monthly_df),
-        "loss_ratio": _loss_ratio_content(loss_ratio_df),
-        "network": _network_content(network_df),
-        "diagnosis": _diagnosis_content(diagnosis_df),
-        "model": _model_content(metrics_text),
-    }
+    tab_content_map = _build_tab_content(output_dir)
 
     tab_buttons = "\n    ".join(
         f'<button class="tab-btn" data-tab="{tab_id}" onclick="showTab(\'{tab_id}\')">'
@@ -745,7 +753,8 @@ def main(out: str, output_dir: str = "outputs", client_name: str = "Insurance An
     print(f"[{client_name}] HTML dashboard written → {out}")
 
 
-if __name__ == "__main__":
+def cli(argv: list[str] | None = None) -> None:
+    """Command-line entry point. Paths must stay inside the project folder."""
     ap = argparse.ArgumentParser(
         description="Generate an interactive HTML dashboard from pipeline CSV outputs."
     )
@@ -764,6 +773,11 @@ if __name__ == "__main__":
         default="Insurance Analytics",
         help="Client name for the dashboard header (default: Insurance Analytics).",
     )
-    args = ap.parse_args()
-    out_path = args.out or os.path.join(args.output_dir, "dashboard.html")
-    main(out_path, output_dir=args.output_dir, client_name=args.client_name)
+    args = ap.parse_args(argv)
+    output_dir = safe_path(args.output_dir)
+    out_path = safe_path(args.out or os.path.join(args.output_dir, "dashboard.html"))
+    main(out_path, output_dir=output_dir, client_name=args.client_name)
+
+
+if __name__ == "__main__":
+    cli()

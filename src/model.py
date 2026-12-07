@@ -11,7 +11,77 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from .paths import safe_path
 from .utils import get_engine, logger
+
+_FEATURE_QUERY = """
+    SELECT c.member_id, m.dob, m.region AS member_region, p.in_network,
+           SUM(c.paid_amount) AS paid_total
+    FROM insurance.claim c
+    JOIN insurance.member m ON c.member_id = m.member_id
+    JOIN insurance.provider p ON c.provider_id = p.provider_id
+    GROUP BY c.member_id, m.dob, m.region, p.in_network
+"""
+
+
+def _build_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Add age and the high-cost flag (top 10% of paid total); return (X, y)."""
+    today = pd.Timestamp.now().normalize()
+    df["age"] = (today - df["dob"]).dt.days // 365
+
+    thresh = np.quantile(df["paid_total"], 0.9)
+    df["high_cost"] = (df["paid_total"] > thresh).astype(int)
+
+    return df[["age", "member_region", "in_network"]], df["high_cost"]
+
+
+def _build_pipeline() -> Pipeline:
+    """Scale age, one-hot encode the categories, then fit a balanced logistic regression."""
+    # Scale numeric features; encode categoricals; use class_weight for 90th-pctile imbalance
+    pre = ColumnTransformer(
+        [
+            ("num", StandardScaler(), ["age"]),
+            ("cat", OneHotEncoder(handle_unknown="ignore"), ["member_region", "in_network"]),
+        ]
+    )
+    # memory=None: no caching of fitted steps. The model trains once per run, so a
+    # cache folder would add files without saving any time.
+    return Pipeline(
+        [("pre", pre), ("clf", LogisticRegression(max_iter=1000, class_weight="balanced"))],
+        memory=None,
+    )
+
+
+def _fit_and_score(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> tuple[float, str]:
+    """Fit *model* and return ``(score, metric_label)``.
+
+    Uses a stratified 80/20 split when every class has at least two rows.
+    Small seeded datasets in CI may not, so it falls back to training accuracy
+    (or a 1.0 baseline when there is only one class).
+    """
+    class_counts = y.value_counts()
+    can_stratify = y.nunique() > 1 and not class_counts.empty and class_counts.min() >= 2
+
+    if can_stratify:
+        Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
+        model.fit(Xtr, ytr)
+        return model.score(Xte, yte), "LogisticRegression accuracy"
+
+    logger.warning(
+        "Fallback model path used due to insufficient class counts for stratified split: %s",
+        class_counts.to_dict(),
+    )
+    if y.nunique() < 2:
+        return 1.0, "LogisticRegression skipped (single target class), baseline accuracy"
+    model.fit(X, y)
+    return model.score(X, y), "LogisticRegression train accuracy (fallback, no stratified split)"
+
+
+def _write_metrics(output_dir: str, metric_label: str, score: float) -> None:
+    """Write ``model_metrics.txt`` into *output_dir*."""
+    os.makedirs(output_dir, exist_ok=True)
+    with open(os.path.join(output_dir, "model_metrics.txt"), "w", encoding="utf-8") as fh:
+        fh.write(f"{metric_label}: {score:.4f}\n")
 
 
 def run_model(output_dir: str = "outputs"):
@@ -24,71 +94,24 @@ def run_model(output_dir: str = "outputs"):
         Pass a client-specific path (e.g. ``"outputs/client_a"``) to isolate
         per-client results.
     """
-    eng = get_engine()
-    q = """
-        SELECT c.member_id, m.dob, m.region AS member_region, p.in_network,
-               SUM(c.paid_amount) AS paid_total
-        FROM insurance.claim c
-        JOIN insurance.member m ON c.member_id = m.member_id
-        JOIN insurance.provider p ON c.provider_id = p.provider_id
-        GROUP BY c.member_id, m.dob, m.region, p.in_network
-    """
-    df = pd.read_sql(q, eng, parse_dates=["dob"])
-    today = pd.Timestamp.now().normalize()
-    df["age"] = (today - df["dob"]).dt.days // 365
-
-    thresh = np.quantile(df["paid_total"], 0.9)
-    df["high_cost"] = (df["paid_total"] > thresh).astype(int)
-
-    X = df[["age", "member_region", "in_network"]]
-    y = df["high_cost"]
-
-    # Scale numeric features; encode categoricals; use class_weight for 90th-pctile imbalance
-    pre = ColumnTransformer(
-        [
-            ("num", StandardScaler(), ["age"]),
-            ("cat", OneHotEncoder(handle_unknown="ignore"), ["member_region", "in_network"]),
-        ]
-    )
-
-    model = Pipeline(
-        [("pre", pre), ("clf", LogisticRegression(max_iter=1000, class_weight="balanced"))]
-    )
-
-    class_counts = y.value_counts()
-    can_stratify = y.nunique() > 1 and not class_counts.empty and class_counts.min() >= 2
-
-    if can_stratify:
-        Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
-        model.fit(Xtr, ytr)
-        score = model.score(Xte, yte)
-        metric_label = "LogisticRegression accuracy"
-    else:
-        # Small seeded datasets in CI may not support stratified splitting.
-        if y.nunique() < 2:
-            score = 1.0
-            metric_label = "LogisticRegression skipped (single target class), baseline accuracy"
-        else:
-            model.fit(X, y)
-            score = model.score(X, y)
-            metric_label = "LogisticRegression train accuracy (fallback, no stratified split)"
-
-        logger.warning(
-            "Fallback model path used due to insufficient class counts for stratified split: %s",
-            class_counts.to_dict(),
-        )
-    os.makedirs(output_dir, exist_ok=True)
-    with open(os.path.join(output_dir, "model_metrics.txt"), "w", encoding="utf-8") as fh:
-        fh.write(f"{metric_label}: {score:.4f}\n")
+    df = pd.read_sql(_FEATURE_QUERY, get_engine(), parse_dates=["dob"])
+    X, y = _build_features(df)
+    score, metric_label = _fit_and_score(_build_pipeline(), X, y)
+    _write_metrics(output_dir, metric_label, score)
     logger.info("Model accuracy: %.4f", score)
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
+    """Command-line entry point. Paths must stay inside the project folder."""
     ap = argparse.ArgumentParser(description="Run the high-cost member prediction model.")
     ap.add_argument(
         "--output-dir",
         default="outputs",
         help="Directory to write model_metrics.txt (default: outputs).",
     )
-    args = ap.parse_args()
-    run_model(output_dir=args.output_dir)
+    args = ap.parse_args(argv)
+    run_model(output_dir=safe_path(args.output_dir))
+
+
+if __name__ == "__main__":
+    main()
