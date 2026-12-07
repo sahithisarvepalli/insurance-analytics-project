@@ -188,6 +188,8 @@ pipeline-all:
 
 airflow-up:
 	@echo "🚀 Starting Airflow (webserver on http://localhost:8080)..."
+	@command -v docker >/dev/null 2>&1 || \
+		{ echo "Docker is not available here. Run this from a WSL/host terminal, not inside the dev container."; exit 1; }
 	@docker network inspect insurance-analytics_insurance-network >/dev/null 2>&1 || \
 		{ echo "Start the dev container first: Airflow uses its network to reach the db."; exit 1; }
 	mkdir -p airflow/logs
