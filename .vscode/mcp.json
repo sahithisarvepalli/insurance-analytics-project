@@ -2,15 +2,22 @@
     "servers": {
         "sonarqube": {
             "type": "stdio",
-            "command": "npx",
+            "command": "docker",
             "args": [
-                "-y",
-                "@sonarqube/mcp-server"
+                "run",
+                "-i",
+                "--rm",
+                "--init",
+                "--pull=missing",
+                "-e",
+                "SONARQUBE_TOKEN",
+                "-e",
+                "SONARQUBE_ORG",
+                "sonarsource/sonarqube-mcp:2026.6.0"
             ],
             "env": {
-                "SONARQUBE_URL": "https://sonarcloud.io",
                 "SONARQUBE_TOKEN": "${input:sonarqubeToken}",
-                "SONARQUBE_ORGANIZATION": "sahithisarvepalli"
+                "SONARQUBE_ORG": "sahithisarvepalli"
             }
         }
     },
@@ -18,7 +25,7 @@
         {
             "id": "sonarqubeToken",
             "type": "promptString",
-            "description": "SonarCloud user token (generate at https://sonarcloud.io/account/security)",
+            "description": "SonarQube Cloud user token (generate at https://sonarcloud.io/account/security)",
             "password": true
         }
     ]
