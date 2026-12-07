@@ -35,11 +35,55 @@ client-analytics.yml
 │   ├─ Write Job Summary    → GitHub Actions run summary page          ← NEW
 │   └─ Upload artifact      → GitHub Artifacts (30-day retention)
 │
-└─ publish-dashboard (after analytics)                                  ← NEW
-    ├─ Download client_a + client_b artifacts
-    ├─ Build index.html linking to all client dashboards
+│   ├─ src/build_pages.py stats → outputs/<client>/pipeline_stats.json
+└─ publish-dashboard (after analytics, scheduled run on main only)
+    ├─ Download every report-<client>-run<N> artifact
+    ├─ src/build_pages.py site → index.html + each client's dashboard.html
     └─ Deploy to GitHub Pages → https://<owner>.github.io/<repo>/
 ```
+
+### What the hub page shows
+
+`index.html` is built by `src/build_pages.py` (tested in `tests/test_build_pages.py`).
+
+**Client view** (what everyone sees):
+
+- Figures-as-of date. A banner appears if the figures are more than 48 hours old.
+- Per client: claims, total paid, average paid per claim, and a link to the
+  client's dashboard. If a data check fails, the card says the figures are under
+  review. Passing checks are not shown to clients.
+
+**Service diagnostics** (behind the *Service login* button):
+
+- Workflow run and source code links.
+- Per client, per stage row counts: Postgres rows, transform outputs, model
+  score, DuckDB fact and dimension rows.
+- Claim counts side by side (Postgres → transform → DuckDB). This is a visible
+  comparison only; it does not stop the pipeline yet.
+- Warehouse quality checks from `dw_quality.json` (`run_quality_checks`).
+- Star schema diagram and how it runs (CI gates, Airflow smoke test).
+
+#### How the service login works
+
+GitHub Pages is a public static host with no server, so a passkey check in
+JavaScript alone would not hide anything: the details would still be in the page
+source. Instead the publish job **encrypts** the diagnostics HTML with AES-GCM,
+using a key derived from the passkey (PBKDF2-SHA256, 310,000 rounds). The page
+holds only the encrypted text. Entering the passkey decrypts it in the browser.
+
+- The passkey is the repository secret `DIAGNOSTICS_PASSKEY`
+  (Settings → Secrets and variables → Actions). It is never stored in the code.
+- If the secret is not set, the site is published with no diagnostics at all.
+- Use 12 or more characters. There is no server to limit guesses, so a long
+  passkey is what keeps it safe.
+- Changing the passkey takes effect on the next pipeline run.
+
+Only `.html` files are published. CSVs, `.xlsx`, `.duckdb` and the JSON stats stay
+in the private workflow artifacts.
+
+> **Keep the schedule alive.** GitHub turns off scheduled workflows in a public
+> repo after 60 days with no commits. If the banner says the data is stale, open
+> Actions → Scheduled Pipeline → *Enable workflow*, then *Run workflow*.
 
 ### Technology choices
 
