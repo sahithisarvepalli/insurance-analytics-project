@@ -45,23 +45,38 @@ client-analytics.yml
 ### What the hub page shows
 
 `index.html` is built by `src/build_pages.py` (tested in `tests/test_build_pages.py`).
-It has two tabs.
 
-**Client reports** (default, what a client sees):
+**Client view** (what everyone sees):
 
 - Figures-as-of date. A banner appears if the figures are more than 48 hours old.
-- Per client: claims, total paid, average paid per claim, one line saying whether
-  the data checks passed, and a link to the client's dashboard.
+- Per client: claims, total paid, average paid per claim, and a link to the
+  client's dashboard. If a data check fails, the card says the figures are under
+  review. Passing checks are not shown to clients.
 
-**Pipeline details** (`#pipeline`, for the data team):
+**Service diagnostics** (behind the *Service login* button):
 
-- Workflow run link and source code link.
+- Workflow run and source code links.
 - Per client, per stage row counts: Postgres rows, transform outputs, model
   score, DuckDB fact and dimension rows.
 - Claim counts side by side (Postgres → transform → DuckDB). This is a visible
   comparison only; it does not stop the pipeline yet.
 - Warehouse quality checks from `dw_quality.json` (`run_quality_checks`).
 - Star schema diagram and how it runs (CI gates, Airflow smoke test).
+
+#### How the service login works
+
+GitHub Pages is a public static host with no server, so a passkey check in
+JavaScript alone would not hide anything: the details would still be in the page
+source. Instead the publish job **encrypts** the diagnostics HTML with AES-GCM,
+using a key derived from the passkey (PBKDF2-SHA256, 310,000 rounds). The page
+holds only the encrypted text. Entering the passkey decrypts it in the browser.
+
+- The passkey is the repository secret `DIAGNOSTICS_PASSKEY`
+  (Settings → Secrets and variables → Actions). It is never stored in the code.
+- If the secret is not set, the site is published with no diagnostics at all.
+- Use 12 or more characters. There is no server to limit guesses, so a long
+  passkey is what keeps it safe.
+- Changing the passkey takes effect on the next pipeline run.
 
 Only `.html` files are published. CSVs, `.xlsx`, `.duckdb` and the JSON stats stay
 in the private workflow artifacts.

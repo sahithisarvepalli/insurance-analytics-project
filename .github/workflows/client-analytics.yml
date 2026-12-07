@@ -63,6 +63,9 @@ on:
         required: false
       KAGGLE_KEY:
         required: false
+      DIAGNOSTICS_PASSKEY:
+        description: Passkey for the service diagnostics on the Pages site.
+        required: false
 
 permissions:
   contents: read
@@ -340,8 +343,12 @@ jobs:
           pattern: report-*-run${{ github.run_number }}${{ inputs.artifact-suffix }}
           path: _artifacts
 
-      # Hub page: per-stage row counts, quality checks, star schema, CI links.
+      # Client portal page, plus encrypted service diagnostics.
+      # Service diagnostics are encrypted with this secret. If it is not set,
+      # the site is published without them (never in plain text).
       - name: Build Pages site
+        env:
+          DIAGNOSTICS_PASSKEY: ${{ secrets.DIAGNOSTICS_PASSKEY }}
         run: python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages
 
       - name: Setup GitHub Pages

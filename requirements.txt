@@ -22,5 +22,7 @@ scikit-learn>=1.4.0,<2.0.0
 kaggle>=1.6.0,<3.0.0
 # kaggle 2.2.x imports six but does not list it as a dependency
 six>=1.16.0,<2.0.0
+# Encrypts the service diagnostics on the Pages site (src/build_pages.py)
+cryptography>=42.0.0,<52.0.0
 # Used by src/report.py to write the Excel report
 openpyxl>=3.1.0,<4.0.0

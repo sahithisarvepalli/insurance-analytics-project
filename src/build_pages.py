@@ -11,6 +11,8 @@ Two steps, both run in client-analytics.yml:
    ``pipeline_stats.json`` and ``dashboard.html`` from the downloaded
    artifacts and writes the Pages folder: one ``index.html`` hub page plus
    each client's dashboard. Only HTML is published, never raw data files.
+   Pipeline diagnostics are encrypted with the DIAGNOSTICS_PASSKEY secret and
+   open only from the page's "Service login" button.
 
 Usage::
 
@@ -22,6 +24,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import logging
 import os
@@ -32,6 +35,9 @@ from datetime import UTC, datetime
 from html import escape
 
 import pandas as pd
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
@@ -311,14 +317,12 @@ def _client_summary(client: dict) -> str:
     paid = tr.get("paid_total")
     avg = paid / claims if claims and paid is not None else None
 
-    checks = check_results(client.get("quality", {}))
-    ran = [ok for _, _, ok in checks if ok is not None]
-    if not ran:
-        status = '<span class="na">Data checks not available for this run</span>'
-    elif all(ran):
-        status = f'<span class="ok">✓ All {len(ran)} data checks passed</span>'
-    else:
-        status = '<span class="bad">Some data checks failed; figures are under review</span>'
+    # Clients only hear about the data checks when one fails. The check list
+    # itself is service-only (inside the encrypted diagnostics).
+    failed = any(ok is False for _, _, ok in check_results(client.get("quality", {})))
+    status = (
+        '<p class="status bad">These figures are under review and may change.</p>' if failed else ""
+    )
 
     dashboard_link = (
         f'<a class="button" href="{cid}/dashboard.html">Open dashboard →</a>'
@@ -333,7 +337,7 @@ def _client_summary(client: dict) -> str:
         <div><span>Total paid</span><strong>{_money(paid)}</strong></div>
         <div><span>Average paid per claim</span><strong>{_money(avg)}</strong></div>
       </div>
-      <p class="status">{status}</p>
+      {status}
     </section>"""
 
 
@@ -430,16 +434,21 @@ _CSS = """
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   background:#F5F7FA;color:#212121;line-height:1.5}
-header{background:#1565C0;color:#fff;padding:24px 32px}
+header{background:#1565C0;color:#fff;padding:24px 32px;display:flex;
+  justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.svc-button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);
+  border-radius:6px;padding:6px 14px;font-size:.85rem;cursor:pointer}
+.svc-button.dark{color:#1565C0;border-color:#1565C0}
+.svc-form{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.svc-form input{padding:6px 10px;border:1px solid #CCC;border-radius:6px;font-size:.9rem}
+.svc-form .button{border:0;cursor:pointer}
+#diagnostics-wrap{margin-top:24px}
 header h1{font-size:1.5rem;font-weight:600}
 header p{opacity:.9;font-size:.9rem}
 header a{color:#BBDEFB}
 .banner{background:#FFF3E0;color:#E65100;padding:10px 32px;font-size:.9rem;display:none}
 .banner.show{display:block}
 main{padding:24px 32px;max-width:1000px}
-.tabs{display:flex;gap:4px;padding:0 32px;background:#fff;border-bottom:1px solid #E0E0E0}
-.tabs a{padding:12px 16px;text-decoration:none;color:#555;border-bottom:3px solid transparent}
-.tabs a[aria-selected="true"]{color:#1565C0;border-bottom-color:#1565C0;font-weight:600}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .kpis div{background:#F5F7FA;border-radius:6px;padding:12px 14px}
 .kpis span{display:block;font-size:.8rem;color:#666}
@@ -480,50 +489,58 @@ footer a{color:#1565C0}
 """
 
 
-def build_index_html(
-    clients: list[dict],
-    repo: str = "",
-    run_id: str = "",
-    run_number: str = "?",
-    generated_at: str | None = None,
+# Diagnostics are encrypted with a key derived from the service passkey.
+# PBKDF2 makes each passkey guess slow; AES-GCM refuses a wrong key outright.
+PBKDF2_ITERATIONS = 310_000
+
+
+def encrypt_diagnostics(html: str, passkey: str) -> dict:
+    """Encrypt *html* so only someone with *passkey* can read it in the browser.
+
+    Returns base64 fields the page's JavaScript (WebCrypto) uses to decrypt.
+    GitHub Pages is a public static host, so this is the only way to keep the
+    diagnostics out of the page source: without the passkey they are unreadable.
+    """
+    salt = os.urandom(16)
+    iv = os.urandom(12)
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=PBKDF2_ITERATIONS)
+    key = kdf.derive(passkey.encode("utf-8"))
+    data = AESGCM(key).encrypt(iv, html.encode("utf-8"), None)
+    return {
+        "salt": base64.b64encode(salt).decode(),
+        "iv": base64.b64encode(iv).decode(),
+        "data": base64.b64encode(data).decode(),
+        "iterations": PBKDF2_ITERATIONS,
+    }
+
+
+def decrypt_diagnostics(blob: dict, passkey: str) -> str:
+    """Reverse of encrypt_diagnostics (used by tests and for local checks)."""
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=base64.b64decode(blob["salt"]),
+        iterations=blob["iterations"],
+    )
+    key = kdf.derive(passkey.encode("utf-8"))
+    plain = AESGCM(key).decrypt(base64.b64decode(blob["iv"]), base64.b64decode(blob["data"]), None)
+    return plain.decode("utf-8")
+
+
+def build_diagnostics_html(
+    clients: list[dict], repo: str = "", run_id: str = "", run_number: str = "?"
 ) -> str:
-    """Return the hub page HTML for the given clients."""
-    generated_at = generated_at or _utc_now()
+    """The service-only view: how this run was built and checked."""
     run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if repo and run_id else "#"
     repo_url = f"https://github.com/{repo}" if repo else "#"
-    if clients:
-        summaries = "\n".join(_client_summary(c) for c in clients)
-        details = "\n".join(_client_details(c) for c in clients)
-    else:
-        summaries = details = "<p><em>No client results in this run.</em></p>"
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Insurance Analytics — Client Reports</title>
-  <style>{_CSS}</style>
-</head>
-<body>
-  <header>
-    <h1>Insurance Analytics — Client Reports</h1>
-    <p>Figures as of <strong><time id="asof" datetime="{escape(generated_at)}">
-      {escape(_readable_time(generated_at))}</time></strong></p>
-  </header>
-  <div class="banner" id="stale">These figures are more than {STALE_AFTER_HOURS} hours old.
-    A refresh is pending.</div>
-  <nav class="tabs" role="tablist">
-    <a href="#reports" id="tab-reports" role="tab">Client reports</a>
-    <a href="#pipeline" id="tab-pipeline" role="tab">Pipeline details</a>
-  </nav>
-  <main>
-    <div class="panel" id="panel-reports" role="tabpanel">
-      {summaries}
-    </div>
-
-    <div class="panel" id="panel-pipeline" role="tabpanel">
-      <p class="muted">Technical view for the data team: how this run was built and
-        checked. <a href="{escape(run_url)}">Workflow run #{escape(str(run_number))}</a> ·
+    details = (
+        "\n".join(_client_details(c) for c in clients)
+        if clients
+        else "<p><em>No client results in this run.</em></p>"
+    )
+    return f"""
+      <p class="muted">Service view: how this run was built and checked.
+        <a href="{escape(run_url)}">Workflow run #{escape(str(run_number))}</a> ·
         <a href="{escape(repo_url)}">source code</a></p>
 
       <h2>Pipeline</h2>
@@ -543,8 +560,117 @@ def build_index_html(
       {_STAR_SCHEMA}
 
       <h2>How it runs and is tested</h2>
-      {_how_it_runs(repo)}
+      {_how_it_runs(repo)}"""
+
+
+_UNLOCK_JS = """
+    async function unlockDiagnostics(event) {
+      event.preventDefault();
+      var msg = document.getElementById("svc-msg");
+      var blob = JSON.parse(document.getElementById("diag-data").textContent);
+      var b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
+      msg.textContent = "Checking…";
+      try {
+        var pass = new TextEncoder().encode(document.getElementById("svc-key").value);
+        var base = await crypto.subtle.importKey("raw", pass, "PBKDF2", false, ["deriveKey"]);
+        var key = await crypto.subtle.deriveKey(
+          {name: "PBKDF2", salt: b64(blob.salt), iterations: blob.iterations, hash: "SHA-256"},
+          base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+        var plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(blob.iv)}, key, b64(blob.data));
+        document.getElementById("diagnostics").innerHTML = new TextDecoder().decode(plain);
+        document.getElementById("svc-form").hidden = true;
+        document.getElementById("diagnostics-wrap").hidden = false;
+        msg.textContent = "";
+      } catch (e) {
+        msg.textContent = "Incorrect passkey.";
+      }
+    }
+    function toggleServiceLogin() {
+      var form = document.getElementById("svc-form");
+      form.hidden = !form.hidden;
+      if (!form.hidden) { document.getElementById("svc-key").focus(); }
+    }
+    function lockDiagnostics() {
+      document.getElementById("diagnostics").innerHTML = "";
+      document.getElementById("diagnostics-wrap").hidden = true;
+      document.getElementById("svc-key").value = "";
+    }
+"""
+
+
+def _service_login(blob: dict | None) -> tuple[str, str]:
+    """Return (header button, hidden login form + diagnostics area) for the page."""
+    if blob is None:
+        return "", ""
+    button = (
+        '<button type="button" class="svc-button" onclick="toggleServiceLogin()">'
+        "Service login</button>"
+    )
+    body = f"""
+    <form id="svc-form" class="card svc-form" hidden onsubmit="unlockDiagnostics(event)">
+      <label for="svc-key">Service passkey</label>
+      <input id="svc-key" type="password" autocomplete="current-password" required>
+      <button type="submit" class="button">Open diagnostics</button>
+      <span id="svc-msg" class="bad" role="status"></span>
+    </form>
+    <section id="diagnostics-wrap" hidden>
+      <div class="card-head"><h2>Service diagnostics</h2>
+        <button type="button" class="svc-button dark" onclick="lockDiagnostics()">Lock</button>
+      </div>
+      <div id="diagnostics"></div>
+    </section>
+    <script type="application/json" id="diag-data">{json.dumps(blob)}</script>"""
+    return button, body
+
+
+def build_index_html(
+    clients: list[dict],
+    repo: str = "",
+    run_id: str = "",
+    run_number: str = "?",
+    generated_at: str | None = None,
+    passkey: str | None = None,
+) -> str:
+    """Return the client portal page.
+
+    Clients see headline figures and dashboard links. Pipeline diagnostics are
+    only included when *passkey* is given, and then only in encrypted form,
+    opened from the "Service login" button.
+    """
+    generated_at = generated_at or _utc_now()
+    summaries = (
+        "\n".join(_client_summary(c) for c in clients)
+        if clients
+        else "<p><em>No client results in this run.</em></p>"
+    )
+    blob = (
+        encrypt_diagnostics(build_diagnostics_html(clients, repo, run_id, run_number), passkey)
+        if passkey
+        else None
+    )
+    svc_button, svc_body = _service_login(blob)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Insurance Analytics — Client Reports</title>
+  <style>{_CSS}</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Insurance Analytics — Client Reports</h1>
+      <p>Figures as of <strong><time id="asof" datetime="{escape(generated_at)}">
+        {escape(_readable_time(generated_at))}</time></strong></p>
     </div>
+    {svc_button}
+  </header>
+  <div class="banner" id="stale">These figures are more than {STALE_AFTER_HOURS} hours old.
+    A refresh is pending.</div>
+  <main>
+    {summaries}
+    {svc_body}
   </main>
   <footer>Sample data is public Kaggle data mapped to two example clients.</footer>
   <script>
@@ -553,17 +679,8 @@ def build_index_html(
       if (!isNaN(t) && Date.now() - t > {STALE_AFTER_HOURS} * 3600 * 1000) {{
         document.getElementById("stale").className = "banner show";
       }}
-      function show() {{
-        var tab = location.hash === "#pipeline" ? "pipeline" : "reports";
-        ["reports", "pipeline"].forEach(function (name) {{
-          var on = name === tab;
-          document.getElementById("panel-" + name).hidden = !on;
-          document.getElementById("tab-" + name).setAttribute("aria-selected", on);
-        }});
-      }}
-      window.addEventListener("hashchange", show);
-      show();
     }})();
+    {_UNLOCK_JS if blob else ""}
   </script>
 </body>
 </html>
@@ -576,6 +693,7 @@ def build_site(
     repo: str = "",
     run_id: str = "",
     run_number: str = "?",
+    passkey: str | None = None,
 ) -> list[dict]:
     """Write index.html and copy each client's dashboard into *pages_dir*."""
     clients = gather_clients(artifacts_dir)
@@ -586,7 +704,9 @@ def build_site(
             dest = out / client["client"]
             dest.mkdir(parents=True, exist_ok=True)
             shutil.copy(client["dashboard_path"], dest / "dashboard.html")
-    html = build_index_html(clients, repo=repo, run_id=run_id, run_number=run_number)
+    html = build_index_html(
+        clients, repo=repo, run_id=run_id, run_number=run_number, passkey=passkey
+    )
     (out / "index.html").write_text(html, encoding="utf-8")
     logger.info("Pages site written → %s (%d client(s))", out, len(clients))
     return clients
@@ -604,6 +724,20 @@ def safe_dir(path: str, base: str | None = None) -> str:
     if full != root and not full.startswith(root + os.sep):
         raise ValueError(f"Path must stay inside {root}: {path}")
     return full
+
+
+def _passkey_from_env() -> str | None:
+    """Read the service passkey from DIAGNOSTICS_PASSKEY (a GitHub Actions secret).
+
+    Without it the site is built with no diagnostics at all, never in plain text.
+    """
+    passkey = os.getenv("DIAGNOSTICS_PASSKEY", "")
+    if not passkey:
+        logger.warning("DIAGNOSTICS_PASSKEY not set: publishing without service diagnostics.")
+        return None
+    if len(passkey) < 12:
+        logger.warning("DIAGNOSTICS_PASSKEY is short; use 12+ characters to resist guessing.")
+    return passkey
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -637,6 +771,7 @@ def main(argv: list[str] | None = None) -> None:
             repo=os.getenv("GITHUB_REPOSITORY", ""),
             run_id=os.getenv("GITHUB_RUN_ID", ""),
             run_number=os.getenv("GITHUB_RUN_NUMBER", "?"),
+            passkey=_passkey_from_env(),
         )
 
 
