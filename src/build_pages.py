@@ -522,6 +522,20 @@ def build_site(
     return clients
 
 
+def safe_dir(path: str, base: str | None = None) -> str:
+    """Return *path* as an absolute path, refusing anything outside *base*.
+
+    *base* defaults to the current working directory (the repo checkout in CI).
+    This stops a command-line argument such as ``../../etc`` from making the
+    script read or write files outside the project.
+    """
+    root = os.path.realpath(base or os.getcwd())
+    full = os.path.realpath(os.path.join(root, path))
+    if full != root and not full.startswith(root + os.sep):
+        raise ValueError(f"Path must stay inside {root}: {path}")
+    return full
+
+
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
@@ -541,12 +555,15 @@ def main(argv: list[str] | None = None) -> None:
         from src.utils import get_engine  # pylint: disable=import-outside-toplevel
 
         collect_stats(
-            args.output_dir, args.client, args.client_name or args.client, engine=get_engine()
+            safe_dir(args.output_dir),
+            args.client,
+            args.client_name or args.client,
+            engine=get_engine(),
         )
     else:
         build_site(
-            args.artifacts_dir,
-            args.pages_dir,
+            safe_dir(args.artifacts_dir),
+            safe_dir(args.pages_dir),
             repo=os.getenv("GITHUB_REPOSITORY", ""),
             run_id=os.getenv("GITHUB_RUN_ID", ""),
             run_number=os.getenv("GITHUB_RUN_NUMBER", "?"),

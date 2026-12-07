@@ -7,6 +7,7 @@ Tests verify that:
 - build_site copies only dashboards and writes an index with every client.
 - The claim-count comparison says when counts match and when they differ.
 - Client names are HTML-escaped.
+- Command-line folders must stay inside the project folder.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import json
 import pathlib
 
 import pandas as pd
+import pytest
 
 from src.build_pages import (
     QA_FILE,
@@ -24,6 +26,8 @@ from src.build_pages import (
     check_results,
     collect_stats,
     gather_clients,
+    main,
+    safe_dir,
 )
 
 _GOOD_CHECKS = {
@@ -150,3 +154,29 @@ def test_index_escapes_client_name():
 
 def test_index_with_no_clients():
     assert "No client results in this run." in build_index_html([])
+
+
+def test_safe_dir_allows_paths_inside_base(tmp_path):
+    assert safe_dir("outputs/client_a", base=str(tmp_path)) == str(
+        tmp_path / "outputs" / "client_a"
+    )
+    assert safe_dir(".", base=str(tmp_path)) == str(tmp_path)
+
+
+@pytest.mark.parametrize("bad", ["..", "../other", "outputs/../../x", "/etc"])
+def test_safe_dir_rejects_paths_outside_base(tmp_path, bad):
+    with pytest.raises(ValueError, match="inside"):
+        safe_dir(bad, base=str(tmp_path))
+
+
+def test_main_site_rejects_path_outside_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError):
+        main(["site", "--artifacts-dir", "../elsewhere", "--pages-dir", "pages"])
+
+
+def test_main_site_builds_inside_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "_artifacts").mkdir()
+    main(["site", "--artifacts-dir", "_artifacts", "--pages-dir", "pages"])
+    assert (tmp_path / "pages" / "index.html").exists()
