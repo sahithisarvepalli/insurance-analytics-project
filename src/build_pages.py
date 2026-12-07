@@ -39,8 +39,13 @@ logger = logging.getLogger(__name__)
 STATS_FILE = "pipeline_stats.json"
 QA_FILE = "dw_quality.json"
 
-# Postgres tables written by src/load.py (schema "insurance").
-_PG_TABLES = ("member", "provider", "claim")
+# Postgres tables written by src/load.py (schema "insurance"). Fixed SQL, no
+# string building, so nothing outside this file can change the query.
+_PG_COUNT_SQL = {
+    "member": "SELECT COUNT(*) FROM insurance.member",
+    "provider": "SELECT COUNT(*) FROM insurance.provider",
+    "claim": "SELECT COUNT(*) FROM insurance.claim",
+}
 
 # Transform outputs written by src/transform.py.
 _TRANSFORM_FILES = (
@@ -80,9 +85,8 @@ def _postgres_counts(engine) -> dict[str, int]:
     """Count rows in each Postgres table the load step wrote."""
     counts = {}
     with engine.connect() as con:
-        for table in _PG_TABLES:
-            sql = text(f"SELECT COUNT(*) FROM insurance.{table}")  # noqa: S608  # nosec B608
-            counts[table] = int(con.execute(sql).scalar() or 0)
+        for table, sql in _PG_COUNT_SQL.items():
+            counts[table] = int(con.execute(text(sql)).scalar() or 0)
     return counts
 
 

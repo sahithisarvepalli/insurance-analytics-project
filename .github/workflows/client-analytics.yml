@@ -178,12 +178,17 @@ jobs:
           echo "value=$name" >> "$GITHUB_OUTPUT"
 
       # Row counts per stage + quality check results, read by the Pages site.
+      # Values go through env, not straight into the script, so a client
+      # name with quotes or $() can't change the shell command.
       - name: Collect pipeline stats
+        env:
+          CLIENT: ${{ matrix.client }}
+          CLIENT_NAME: ${{ steps.client_name.outputs.value }}
         run: |
           python -m src.build_pages stats \
-            --output-dir  outputs/${{ matrix.client }} \
-            --client      ${{ matrix.client }} \
-            --client-name "${{ steps.client_name.outputs.value }}"
+            --output-dir  "outputs/$CLIENT" \
+            --client      "$CLIENT" \
+            --client-name "$CLIENT_NAME"
 
       - name: Generate analytics report
         run: |
