@@ -2,6 +2,7 @@
 
 | Doc                                    | Read it when you want to                                             |
 | -------------------------------------- | -------------------------------------------------------------------- |
+| [vision.md](vision.md)                 | See why it exists, what is built, data scope and the roadmap          |
 | [architecture.md](architecture.md)     | Understand the stages, tables, design decisions and known limits     |
 | [setup.md](setup.md)                   | Run it locally: dev container, WSL, env vars, troubleshooting        |
 | [orchestration.md](orchestration.md)   | Run it on a schedule: GitHub Actions and Airflow, plus the smoke test |
