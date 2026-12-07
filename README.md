@@ -11,6 +11,8 @@
 
 End-to-end insurance analytics platform built with Python + PostgreSQL. A SAS/DB2 practitioner's sandbox for production-quality Python — EtLT pipelines, KPI aggregation, ML modeling, DuckDB data warehouse, and Excel reporting over synthetic claims data.
 
+> **Where things stand:** [PROJECT_STATUS.md](PROJECT_STATUS.md) has the plain-language summary: what this repo does, what is built, what is weak, and the open tasks with dates.
+
 ---
 
 ## Pipeline
