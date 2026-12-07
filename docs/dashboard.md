@@ -35,11 +35,32 @@ client-analytics.yml
 │   ├─ Write Job Summary    → GitHub Actions run summary page          ← NEW
 │   └─ Upload artifact      → GitHub Artifacts (30-day retention)
 │
-└─ publish-dashboard (after analytics)                                  ← NEW
-    ├─ Download client_a + client_b artifacts
-    ├─ Build index.html linking to all client dashboards
+│   ├─ src/build_pages.py stats → outputs/<client>/pipeline_stats.json
+└─ publish-dashboard (after analytics, scheduled run on main only)
+    ├─ Download every report-<client>-run<N> artifact
+    ├─ src/build_pages.py site → index.html + each client's dashboard.html
     └─ Deploy to GitHub Pages → https://<owner>.github.io/<repo>/
 ```
+
+### What the hub page shows
+
+`index.html` is built by `src/build_pages.py` (tested in `tests/test_build_pages.py`):
+
+- **Data as of** date and workflow run link. A warning banner appears if the
+  data is more than 48 hours old.
+- **Per client, per stage row counts**: Postgres rows, transform outputs, model
+  score, DuckDB fact and dimension rows.
+- **Claim counts side by side** (Postgres → transform → DuckDB). This is a visible
+  comparison only; it does not stop the pipeline yet.
+- **Warehouse quality checks** from `dw_quality.json` (`run_quality_checks`).
+- **Star schema** diagram and **how it runs** (CI gates, Airflow smoke test).
+
+Only `.html` files are published. CSVs, `.xlsx`, `.duckdb` and the JSON stats stay
+in the private workflow artifacts.
+
+> **Keep the schedule alive.** GitHub turns off scheduled workflows in a public
+> repo after 60 days with no commits. If the banner says the data is stale, open
+> Actions → Scheduled Pipeline → *Enable workflow*, then *Run workflow*.
 
 ### Technology choices
 

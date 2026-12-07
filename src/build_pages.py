@@ -1,0 +1,553 @@
+"""Build the GitHub Pages site that shows how the pipeline ran.
+
+Two steps, both run in client-analytics.yml:
+
+1. ``stats`` runs inside each client's analytics job, after the DuckDB load.
+   It collects row counts from every stage (Postgres, transform outputs,
+   DuckDB warehouse) plus the quality check results, and writes them to
+   ``pipeline_stats.json`` in the client's output folder.
+
+2. ``site`` runs in the publish job. It reads each client's
+   ``pipeline_stats.json`` and ``dashboard.html`` from the downloaded
+   artifacts and writes the Pages folder: one ``index.html`` hub page plus
+   each client's dashboard. Only HTML is published, never raw data files.
+
+Usage::
+
+    python -m src.build_pages stats --output-dir outputs/client_a \\
+        --client client_a --client-name "Acme Health Plans"
+    python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import pathlib
+import re
+import shutil
+from datetime import UTC, datetime
+from html import escape
+
+import pandas as pd
+from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
+
+STATS_FILE = "pipeline_stats.json"
+QA_FILE = "dw_quality.json"
+
+# Postgres tables written by src/load.py (schema "insurance").
+_PG_TABLES = ("member", "provider", "claim")
+
+# Transform outputs written by src/transform.py.
+_TRANSFORM_FILES = (
+    "kpis.csv",
+    "monthly.csv",
+    "loss_ratio.csv",
+    "network_summary.csv",
+    "diagnosis_summary.csv",
+)
+
+# The quality checks in src/dw_load.run_quality_checks, in plain words.
+# Each entry: (key in dw_quality.json, label, rule). Rule "zero" means the
+# value must be 0; rule "positive" means the table must not be empty.
+QUALITY_CHECKS = (
+    ("dim_member_count", "dim_member is not empty", "positive"),
+    ("dim_date_count", "dim_date is not empty", "positive"),
+    ("fact_claims_count", "fact_claims is not empty", "positive"),
+    ("fact_claims_dup_claim_id", "No duplicate claim_id in fact_claims", "zero"),
+    ("missing_member_refs", "Every claim's member exists in dim_member", "zero"),
+    ("missing_provider_refs", "Every claim's provider exists in dim_provider", "zero"),
+    ("missing_date_refs", "Every claim's date exists in dim_date", "zero"),
+    ("null_member_pk", "No NULL keys in dim_member", "zero"),
+    ("null_provider_pk", "No NULL keys in dim_provider", "zero"),
+    ("null_date_pk", "No NULL keys in dim_date", "zero"),
+)
+
+# Data older than this many hours gets a warning banner on the hub page.
+STALE_AFTER_HOURS = 48
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Step 1: collect stats for one client
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _postgres_counts(engine) -> dict[str, int]:
+    """Count rows in each Postgres table the load step wrote."""
+    counts = {}
+    with engine.connect() as con:
+        for table in _PG_TABLES:
+            sql = text(f"SELECT COUNT(*) FROM insurance.{table}")  # noqa: S608  # nosec B608
+            counts[table] = int(con.execute(sql).scalar() or 0)
+    return counts
+
+
+def _transform_stats(output_dir: str) -> dict:
+    """Summarise the CSV files the transform step wrote."""
+    files = {}
+    for name in _TRANSFORM_FILES:
+        path = os.path.join(output_dir, name)
+        if os.path.exists(path):
+            files[name] = len(pd.read_csv(path))
+    stats: dict = {"files": files}
+    kpis_path = os.path.join(output_dir, "kpis.csv")
+    if os.path.exists(kpis_path):
+        kpis = pd.read_csv(kpis_path)
+        stats["claims_in_kpis"] = int(kpis["claims"].sum())
+        stats["paid_total"] = round(float(kpis["paid_total"].sum()), 2)
+    return stats
+
+
+def _model_stats(output_dir: str) -> dict:
+    """Read the one-line model metric, e.g. 'LogisticRegression accuracy: 0.6082'."""
+    path = os.path.join(output_dir, "model_metrics.txt")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        line = fh.read().strip()
+    label, _, value = line.rpartition(":")
+    try:
+        return {"label": label.strip(), "score": float(value)}
+    except ValueError:
+        return {"label": line}
+
+
+def _quality_stats(output_dir: str) -> dict:
+    """Read the quality check results written by src.dw_load."""
+    path = os.path.join(output_dir, QA_FILE)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def collect_stats(output_dir: str, client: str, client_name: str, engine=None) -> dict:
+    """Gather row counts and check results for one client run.
+
+    ``engine`` is a SQLAlchemy engine for the project Postgres. When it is
+    None, Postgres counts are left out (useful in unit tests).
+    """
+    stats = {
+        "client": client,
+        "client_name": client_name,
+        "generated_at": _utc_now(),
+        "postgres": _postgres_counts(engine) if engine is not None else {},
+        "transform": _transform_stats(output_dir),
+        "model": _model_stats(output_dir),
+        "quality": _quality_stats(output_dir),
+    }
+    dest = os.path.join(output_dir, STATS_FILE)
+    with open(dest, "w", encoding="utf-8") as fh:
+        json.dump(stats, fh, indent=2)
+    logger.info("Pipeline stats written → %s", dest)
+    return stats
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Step 2: build the Pages site from every client's artifacts
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _utc_now() -> str:
+    return datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _client_from_dir(name: str) -> str:
+    """Turn an artifact folder name like 'report-client_a-run12' into 'client_a'."""
+    match = re.match(r"report-(.+?)-run\d+", name)
+    return match.group(1) if match else name
+
+
+def gather_clients(artifacts_dir: str) -> list[dict]:
+    """Find every client folder under *artifacts_dir* and read its stats.
+
+    Each returned dict has the client's stats (may be empty) plus
+    ``dashboard_path`` when a dashboard.html exists.
+    """
+    clients: list[dict] = []
+    root = pathlib.Path(artifacts_dir)
+    if not root.is_dir():
+        return clients
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        stats_path = folder / STATS_FILE
+        stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else {}
+        stats.setdefault("client", _client_from_dir(folder.name))
+        stats.setdefault("client_name", stats["client"].replace("_", " ").title())
+        dashboard = folder / "dashboard.html"
+        if dashboard.exists():
+            stats["dashboard_path"] = str(dashboard)
+        clients.append(stats)
+    return clients
+
+
+def check_results(quality: dict) -> list[tuple[str, int | None, bool | None]]:
+    """Return (label, value, passed) for each quality check.
+
+    ``passed`` is None when the value is missing from the run's results.
+    """
+    checks = quality.get("checks", {})
+    rows: list[tuple[str, int | None, bool | None]] = []
+    for key, label, rule in QUALITY_CHECKS:
+        value = checks.get(key)
+        if value is None:
+            rows.append((label, None, None))
+            continue
+        passed = value > 0 if rule == "positive" else value == 0
+        rows.append((label, int(value), passed))
+    return rows
+
+
+def _fmt(value) -> str:
+    if value is None:
+        return "–"
+    if isinstance(value, float):
+        return f"{value:,.2f}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return escape(str(value))
+
+
+def _status_icon(passed: bool | None) -> str:
+    if passed is None:
+        return '<span class="na">not run</span>'
+    return '<span class="ok">pass</span>' if passed else '<span class="bad">fail</span>'
+
+
+def _stage_rows(client: dict) -> str:
+    """One row per pipeline stage, with the row counts that stage produced."""
+    pg = client.get("postgres", {})
+    tr = client.get("transform", {})
+    model = client.get("model", {})
+    checks = client.get("quality", {}).get("checks", {})
+    files = tr.get("files", {})
+
+    stages = [
+        (
+            "1. Ingest + load",
+            "Client YAML maps source columns → Postgres <code>insurance</code> schema",
+            f"{_fmt(pg.get('claim'))} claims · {_fmt(pg.get('member'))} members · "
+            f"{_fmt(pg.get('provider'))} providers",
+        ),
+        (
+            "2. Transform",
+            "pandas aggregates claims into KPI, monthly, loss ratio, network and diagnosis tables",
+            f"{len(files)} output tables · {_fmt(tr.get('claims_in_kpis'))} claims counted in KPIs",
+        ),
+        (
+            "3. Model",
+            "Logistic regression flags likely high-cost members",
+            escape(model.get("label", "–"))
+            + (f": <strong>{model['score']:.4f}</strong>" if "score" in model else ""),
+        ),
+        (
+            "4. Warehouse",
+            "DuckDB star schema loaded from Postgres, then quality checks run",
+            f"{_fmt(checks.get('fact_claims_count'))} fact rows · "
+            f"{_fmt(checks.get('dim_member_count'))} members · "
+            f"{_fmt(checks.get('dim_provider_count'))} providers · "
+            f"{_fmt(checks.get('dim_date_count'))} dates",
+        ),
+        (
+            "5. Report",
+            "Excel summary and this interactive Plotly dashboard",
+            "dashboard published" if client.get("dashboard_path") else "no dashboard",
+        ),
+    ]
+    return "\n".join(
+        f"<tr><th>{name}</th><td>{what}</td><td>{result}</td></tr>" for name, what, result in stages
+    )
+
+
+def _count_compare(client: dict) -> str:
+    """Show claim counts side by side at each stage.
+
+    This is a visible comparison only. It does not stop the pipeline when
+    the numbers differ; an automatic reconciliation gate is not built yet.
+    """
+    pg_claims = client.get("postgres", {}).get("claim")
+    kpi_claims = client.get("transform", {}).get("claims_in_kpis")
+    fact_claims = client.get("quality", {}).get("checks", {}).get("fact_claims_count")
+    values = [v for v in (pg_claims, kpi_claims, fact_claims) if v is not None]
+    if len(values) < 2:
+        note = '<span class="na">not enough stages reported</span>'
+    elif len(set(values)) == 1:
+        note = '<span class="ok">counts match</span>'
+    else:
+        note = '<span class="bad">counts differ</span>'
+    return (
+        "<p class='compare'>Claims at each stage: "
+        f"Postgres <strong>{_fmt(pg_claims)}</strong> → "
+        f"transform KPIs <strong>{_fmt(kpi_claims)}</strong> → "
+        f"DuckDB fact_claims <strong>{_fmt(fact_claims)}</strong> · {note}</p>"
+    )
+
+
+def _client_section(client: dict) -> str:
+    cid = escape(client["client"])
+    name = escape(client["client_name"])
+    checks = check_results(client.get("quality", {}))
+    passed = sum(1 for _, _, ok in checks if ok)
+    ran = sum(1 for _, _, ok in checks if ok is not None)
+    check_rows = "\n".join(
+        f"<tr><td>{escape(label)}</td><td>{_fmt(value)}</td><td>{_status_icon(ok)}</td></tr>"
+        for label, value, ok in checks
+    )
+    dashboard_link = (
+        f'<a class="button" href="{cid}/dashboard.html">Open {name} dashboard →</a>'
+        if client.get("dashboard_path")
+        else "<em>No dashboard in this run.</em>"
+    )
+    return f"""
+    <section class="card" id="{cid}">
+      <div class="card-head">
+        <h3>{name} <small>({cid})</small></h3>
+        {dashboard_link}
+      </div>
+      <table class="stages">
+        <thead><tr><th>Stage</th><th>What it does</th><th>This run</th></tr></thead>
+        <tbody>{_stage_rows(client)}</tbody>
+      </table>
+      {_count_compare(client)}
+      <details>
+        <summary>Warehouse quality checks: {passed} of {ran} passed</summary>
+        <table class="checks">
+          <thead><tr><th>Check</th><th>Value</th><th>Result</th></tr></thead>
+          <tbody>{check_rows}</tbody>
+        </table>
+      </details>
+    </section>"""
+
+
+_STAR_SCHEMA = """
+    <div class="star">
+      <div class="dim">dim_member<br><small>member_id · gender · region · age_band</small></div>
+      <div class="dim">dim_provider<br><small>provider_id · specialty · in_network</small></div>
+      <div class="fact">fact_claims<br><small>claim_id · member_id · provider_id · date_key<br>
+        billed · allowed · paid · diagnosis · procedure</small></div>
+      <div class="dim">dim_date<br><small>date_key · year · month · quarter</small></div>
+    </div>
+    <p class="muted">One fact table of claims, joined to three dimension tables by key.
+      The warehouse is DuckDB, built from Postgres on every run (full reload).
+      The quality checks above prove every fact row joins to its dimensions.</p>"""
+
+
+def _how_it_runs(repo: str) -> str:
+    base = f"https://github.com/{repo}" if repo else "#"
+    wf = f"{base}/actions/workflows"
+    rows = [
+        (
+            "Daily schedule",
+            "scheduled-pipeline.yml runs the full pipeline once a day and publishes this site.",
+            f"{wf}/scheduled-pipeline.yml",
+        ),
+        (
+            "Per-client matrix",
+            "client-analytics.yml runs each client in its own job; "
+            "one client failing does not stop the others.",
+            f"{wf}/client-analytics.yml",
+        ),
+        (
+            "Lint and types",
+            "ruff, mypy and bandit must pass before tests run.",
+            f"{wf}/ci-postgres.yml",
+        ),
+        (
+            "Tests",
+            "pytest against a real Postgres service on every pull request.",
+            f"{wf}/ci-postgres.yml",
+        ),
+        (
+            "Airflow smoke test",
+            "CI starts Airflow, checks the DAG imports and runs one "
+            "task end to end. The DAG is tested, not yet used as the daily scheduler.",
+            f"{base}/tree/main/airflow/dags",
+        ),
+        ("SonarCloud", "Code quality and coverage scan after tests.", f"{wf}/ci-postgres.yml"),
+    ]
+    items = "\n".join(
+        f'<tr><th><a href="{escape(link)}">{escape(name)}</a></th><td>{escape(text_)}</td></tr>'
+        for name, text_, link in rows
+    )
+    badge = (
+        f'<img alt="CI status" src="{wf}/ci-postgres.yml/badge.svg?branch=main">' if repo else ""
+    )
+    return f"""
+    <p>{badge}</p>
+    <table class="stages"><tbody>{items}</tbody></table>"""
+
+
+_CSS = """
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:#F5F7FA;color:#212121;line-height:1.5}
+header{background:#1565C0;color:#fff;padding:24px 32px}
+header h1{font-size:1.5rem;font-weight:600}
+header p{opacity:.9;font-size:.9rem}
+header a{color:#BBDEFB}
+.banner{background:#FFF3E0;color:#E65100;padding:10px 32px;font-size:.9rem;display:none}
+.banner.show{display:block}
+main{padding:24px 32px;max-width:1000px}
+h2{font-size:1rem;color:#555;margin:32px 0 12px;text-transform:uppercase;letter-spacing:.05em}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.85rem}
+.flow span{background:#fff;border:1px solid #BBDEFB;border-radius:6px;padding:6px 10px}
+.flow b{color:#90A4AE}
+.card{background:#fff;border-radius:8px;padding:20px;margin-bottom:16px;
+  box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;
+  flex-wrap:wrap;margin-bottom:12px}
+.card-head small{color:#888;font-weight:400}
+.button{background:#1565C0;color:#fff;text-decoration:none;padding:6px 14px;border-radius:6px;
+  font-size:.9rem}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #EEE;vertical-align:top}
+thead th{color:#777;font-weight:500}
+.stages tbody th{white-space:nowrap;width:1%}
+.compare{margin:12px 0;font-size:.88rem}
+details{margin-top:8px}
+summary{cursor:pointer;font-size:.9rem;color:#1565C0}
+.ok{color:#2E7D32;font-weight:600}
+.bad{color:#C62828;font-weight:600}
+.na{color:#999}
+.muted{color:#666;font-size:.85rem;margin-top:8px}
+.star{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:12px;
+  align-items:center;text-align:center;font-weight:600;font-size:.9rem}
+.star .fact{grid-column:2;grid-row:1;background:#1565C0;color:#fff;border-radius:8px;padding:18px}
+.star .dim{background:#E3F2FD;color:#0D47A1;border-radius:8px;padding:12px}
+.star .dim:nth-child(1){grid-column:1;grid-row:1}
+.star .dim:nth-child(2){grid-column:3;grid-row:1}
+.star .dim:nth-child(4){grid-column:1/4;grid-row:2;justify-self:center;min-width:40%}
+.star small{font-weight:400;display:block;font-size:.75rem;opacity:.85}
+footer{padding:24px 32px;font-size:.75rem;color:#999}
+footer a{color:#1565C0}
+"""
+
+
+def build_index_html(
+    clients: list[dict],
+    repo: str = "",
+    run_id: str = "",
+    run_number: str = "?",
+    generated_at: str | None = None,
+) -> str:
+    """Return the hub page HTML for the given clients."""
+    generated_at = generated_at or _utc_now()
+    run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if repo and run_id else "#"
+    repo_url = f"https://github.com/{repo}" if repo else "#"
+    sections = (
+        "\n".join(_client_section(c) for c in clients)
+        if clients
+        else "<p><em>No client results in this run.</em></p>"
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Insurance Analytics Pipeline — Run Results</title>
+  <style>{_CSS}</style>
+</head>
+<body>
+  <header>
+    <h1>Insurance Claims Data Pipeline</h1>
+    <p>Data as of <strong><time id="asof" datetime="{escape(generated_at)}">
+      {escape(generated_at)}</time></strong> ·
+      <a href="{escape(run_url)}">workflow run #{escape(str(run_number))}</a> ·
+      <a href="{escape(repo_url)}">source code</a></p>
+  </header>
+  <div class="banner" id="stale">This data is more than {STALE_AFTER_HOURS} hours old.
+    The daily run may have stopped; check the Actions tab.</div>
+  <main>
+    <h2>Pipeline</h2>
+    <div class="flow">
+      <span>Client files + YAML mapping</span><b>→</b>
+      <span>Postgres (staging)</span><b>→</b>
+      <span>pandas transform</span><b>→</b>
+      <span>Model</span><b>→</b>
+      <span>DuckDB star schema + checks</span><b>→</b>
+      <span>Excel + dashboard</span>
+    </div>
+
+    <h2>This run, by client</h2>
+    {sections}
+
+    <h2>Warehouse model</h2>
+    {_STAR_SCHEMA}
+
+    <h2>How it runs and is tested</h2>
+    {_how_it_runs(repo)}
+  </main>
+  <footer>Built by <code>src/build_pages.py</code> in the
+    <a href="{escape(repo_url)}">insurance-analytics-project</a> repository.
+    Sample data is public Kaggle data mapped to two example clients.</footer>
+  <script>
+    (function () {{
+      var t = Date.parse(document.getElementById("asof").getAttribute("datetime"));
+      if (!isNaN(t) && Date.now() - t > {STALE_AFTER_HOURS} * 3600 * 1000) {{
+        document.getElementById("stale").className = "banner show";
+      }}
+    }})();
+  </script>
+</body>
+</html>
+"""
+
+
+def build_site(
+    artifacts_dir: str,
+    pages_dir: str,
+    repo: str = "",
+    run_id: str = "",
+    run_number: str = "?",
+) -> list[dict]:
+    """Write index.html and copy each client's dashboard into *pages_dir*."""
+    clients = gather_clients(artifacts_dir)
+    out = pathlib.Path(pages_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for client in clients:
+        if client.get("dashboard_path"):
+            dest = out / client["client"]
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copy(client["dashboard_path"], dest / "dashboard.html")
+    html = build_index_html(clients, repo=repo, run_id=run_id, run_number=run_number)
+    (out / "index.html").write_text(html, encoding="utf-8")
+    logger.info("Pages site written → %s (%d client(s))", out, len(clients))
+    return clients
+
+
+def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    st = sub.add_parser("stats", help="Collect pipeline stats for one client.")
+    st.add_argument("--output-dir", required=True)
+    st.add_argument("--client", required=True)
+    st.add_argument("--client-name", default="")
+
+    si = sub.add_parser("site", help="Build the Pages site from downloaded artifacts.")
+    si.add_argument("--artifacts-dir", required=True)
+    si.add_argument("--pages-dir", required=True)
+
+    args = ap.parse_args(argv)
+    if args.command == "stats":
+        from src.utils import get_engine  # pylint: disable=import-outside-toplevel
+
+        collect_stats(
+            args.output_dir, args.client, args.client_name or args.client, engine=get_engine()
+        )
+    else:
+        build_site(
+            args.artifacts_dir,
+            args.pages_dir,
+            repo=os.getenv("GITHUB_REPOSITORY", ""),
+            run_id=os.getenv("GITHUB_RUN_ID", ""),
+            run_number=os.getenv("GITHUB_RUN_NUMBER", "?"),
+        )
+
+
+if __name__ == "__main__":
+    main()

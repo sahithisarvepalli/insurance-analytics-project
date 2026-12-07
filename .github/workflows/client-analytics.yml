@@ -167,7 +167,8 @@ jobs:
         run: |
           python -m src.dw_load \
             --output-dir outputs/${{ matrix.client }} \
-            --dw-path    outputs/${{ matrix.client }}/insurance_dw.duckdb
+            --dw-path    outputs/${{ matrix.client }}/insurance_dw.duckdb \
+            --report-dir outputs/${{ matrix.client }}
 
       # ── Report generation ───────────────────────────────────────────────────
       - name: Read client display name
@@ -175,6 +176,14 @@ jobs:
         run: |
           name=$(python -c "import yaml; cfg=yaml.safe_load(open('config/clients/${{ matrix.client }}.yaml')); print(cfg.get('client_name', '${{ matrix.client }}'))")
           echo "value=$name" >> "$GITHUB_OUTPUT"
+
+      # Row counts per stage + quality check results, read by the Pages site.
+      - name: Collect pipeline stats
+        run: |
+          python -m src.build_pages stats \
+            --output-dir  outputs/${{ matrix.client }} \
+            --client      ${{ matrix.client }} \
+            --client-name "${{ steps.client_name.outputs.value }}"
 
       - name: Generate analytics report
         run: |
@@ -315,132 +324,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Download per-client artifacts into a staging area, then copy only
-      # dashboard.html into the Pages directory to avoid exposing .duckdb,
-      # .xlsx, and raw CSVs via the public GitHub Pages URL.
-      - name: Download client_a artifact
+      - name: Setup Python environment
+        uses: ./.github/actions/setup-python-env
+
+      # Download every client's report artifact from this run. Only the HTML
+      # built below goes to Pages; .duckdb, .xlsx and raw CSVs stay private.
+      - name: Download client artifacts
         uses: actions/download-artifact@v4
         with:
-          name: report-client_a-run${{ github.run_number }}${{ inputs.artifact-suffix }}
-          path: _artifacts/client_a
-        continue-on-error: true
+          pattern: report-*-run${{ github.run_number }}${{ inputs.artifact-suffix }}
+          path: _artifacts
 
-      - name: Stage client_a dashboard for Pages
-        shell: bash
-        run: |
-          src="_artifacts/client_a"
-          dst="pages/client_a"
-          if [ -f "${src}/dashboard.html" ]; then
-            mkdir -p "${dst}"
-            cp "${src}/dashboard.html" "${dst}/"
-          else
-            echo "No dashboard.html found for client_a; skipping."
-          fi
-
-      - name: Download client_b artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: report-client_b-run${{ github.run_number }}${{ inputs.artifact-suffix }}
-          path: _artifacts/client_b
-        continue-on-error: true
-
-      - name: Stage client_b dashboard for Pages
-        shell: bash
-        run: |
-          src="_artifacts/client_b"
-          dst="pages/client_b"
-          if [ -f "${src}/dashboard.html" ]; then
-            mkdir -p "${dst}"
-            cp "${src}/dashboard.html" "${dst}/"
-          else
-            echo "No dashboard.html found for client_b; skipping."
-          fi
-
-      # Build a simple index page that links to every client dashboard.
-      - name: Build Pages index
-        shell: bash
-        run: |
-          python - <<'PYEOF'
-          import os, pathlib, datetime
-
-          pages_dir = pathlib.Path("pages")
-          run_number = os.environ.get("GITHUB_RUN_NUMBER", "?")
-          run_id     = os.environ.get("GITHUB_RUN_ID", "")
-          repo       = os.environ.get("GITHUB_REPOSITORY", "")
-          timestamp  = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
-
-          # Collect clients that have a dashboard.html
-          clients = []
-          pages_dir.mkdir(parents=True, exist_ok=True)
-          for d in sorted(pages_dir.iterdir()):
-              if d.is_dir() and (d / "dashboard.html").exists():
-                  clients.append(d.name)
-
-          links_html = ""
-          for client in clients:
-              links_html += f"""
-                <li>
-                  <a class="client-link" href="{client}/dashboard.html">
-                    📊 {client.replace("_", " ").title()} Dashboard
-                  </a>
-                  <span class="badge">run #{run_number}</span>
-                </li>"""
-
-          if not links_html:
-              links_html = "<li><em>No dashboards available yet. Run the analytics workflow first.</em></li>"
-
-          actions_url = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else "#"
-
-          html = f"""<!DOCTYPE html>
-          <html lang="en">
-          <head>
-            <meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width,initial-scale=1"/>
-            <title>Insurance Analytics — Dashboard Hub</title>
-            <style>
-              *, *::before, *::after {{box-sizing:border-box;margin:0;padding:0;}}
-              body {{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-                     background:#F5F7FA;color:#212121;}}
-              header {{background:#1565C0;color:#fff;padding:20px 32px;}}
-              header h1 {{font-size:1.5rem;font-weight:600;margin:0;}}
-              header small {{font-size:0.8rem;opacity:0.8;}}
-              main {{padding:32px;max-width:800px;}}
-              h2 {{font-size:1.1rem;color:#555;margin:0 0 16px;
-                   text-transform:uppercase;letter-spacing:0.05em;}}
-              ul {{list-style:none;padding:0;display:grid;gap:12px;}}
-              li {{background:#fff;border-radius:8px;padding:16px 20px;
-                   box-shadow:0 1px 4px rgba(0,0,0,0.08);
-                   display:flex;align-items:center;justify-content:space-between;}}
-              .client-link {{text-decoration:none;color:#1565C0;font-weight:500;font-size:1rem;}}
-              .client-link:hover {{text-decoration:underline;}}
-              .badge {{font-size:0.75rem;background:#E3F2FD;color:#1565C0;
-                       padding:4px 10px;border-radius:12px;font-weight:500;}}
-              footer {{padding:20px 32px;font-size:0.75rem;color:#aaa;}}
-              footer a {{color:#1565C0;}}
-            </style>
-          </head>
-          <body>
-            <header>
-              <h1>🏥 Insurance Analytics — Dashboard Hub</h1>
-              <small>Last updated: {timestamp} ·
-                <a href="{actions_url}" style="color:#90CAF9;">Workflow run #{run_number}</a>
-              </small>
-            </header>
-            <main>
-              <h2>Client Dashboards</h2>
-              <ul>{links_html}</ul>
-            </main>
-            <footer>
-              Generated by the
-              <a href="https://github.com/{repo}">Insurance Analytics Pipeline</a>.
-              Enable GitHub Pages (Settings → Pages → GitHub Actions) to view this site.
-            </footer>
-          </body>
-          </html>"""
-
-          (pages_dir / "index.html").write_text(html, encoding="utf-8")
-          print(f"index.html written with {len(clients)} client(s): {clients}")
-          PYEOF
+      # Hub page: per-stage row counts, quality checks, star schema, CI links.
+      - name: Build Pages site
+        run: python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
