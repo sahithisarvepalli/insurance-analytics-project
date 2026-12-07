@@ -6,10 +6,26 @@ from importlib import resources
 import pandas as pd
 from sqlalchemy import inspect, text
 
+from .client_ingest import load_client_data
+from .kaggle_ingest import load_kaggle_data
+from .paths import safe_path
 from .utils import get_engine, logger
 
 _SCHEMA = "insurance"
 _IF_EXISTS = "append"
+
+# Code-bearing columns must never be cut short: a value longer than this is an error.
+_CODE_LIMITS = {
+    "diagnosis_code": 8,
+    "procedure_code": 8,
+}
+# Descriptive columns are trimmed to the DDL VARCHAR widths.
+_VARCHAR_LIMITS = {
+    "place_of_service": 20,
+    "gender": 10,
+    "region": 50,
+    "specialty": 80,
+}
 
 
 def _read_ddl() -> str:
@@ -53,11 +69,98 @@ def load_from_kaggle(
         ``"healthcare_admissions"`` to select the second dataset without editing
         the config file.
     """
-    from .kaggle_ingest import load_kaggle_data  # noqa: PLC0415
-
     dfs = load_kaggle_data(config_path, active_dataset)
     _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"])
     logger.info("Done loading Kaggle data.")
+
+
+def _map_to_surrogate(dim_df: pd.DataFrame, key: str, fk_df: pd.DataFrame):
+    """Map non-numeric external IDs to the BIGINT surrogate keys the canonical DDL expects.
+
+    If a client provides string IDs (eg. 'P01') a numeric mapping is created and
+    both the dimension and the claim foreign keys are rewritten.
+    Returns ``(dim_df, fk_df)``.
+    """
+    if key not in dim_df.columns or key not in fk_df.columns:
+        return dim_df, fk_df
+    # If values are already integer-like, leave alone
+    if pd.api.types.is_integer_dtype(dim_df[key]) and pd.api.types.is_integer_dtype(fk_df[key]):
+        return dim_df, fk_df
+
+    # If all non-null dimension values are purely numeric strings (e.g. "1001"),
+    # preserve their original numeric values instead of assigning new surrogates.
+    numeric_dim = pd.to_numeric(dim_df[key], errors="coerce")
+    if numeric_dim.isna().sum() == dim_df[key].isna().sum():
+        dim_df = dim_df.copy()
+        dim_df[key] = numeric_dim.astype("Int64")
+        fk_df = fk_df.copy()
+        fk_df[key] = pd.to_numeric(fk_df[key], errors="coerce").astype("Int64")
+        return dim_df, fk_df
+
+    # Create consistent mapping based on the dimension's non-null unique values.
+    # Use pandas' nullable string dtype so missing values remain missing instead
+    # of becoming the literal strings "nan"/"<NA>".
+    orig_vals = dim_df[key].astype("string")
+    uniques = pd.Series(orig_vals.dropna().unique())
+    mapping = {orig: i + 1 for i, orig in enumerate(uniques)}
+
+    fk_ids = fk_df[key].astype("string")
+    _raise_on_unmapped_keys(fk_ids, mapping, key)
+
+    dim_df = dim_df.copy()
+    dim_df[key] = orig_vals.map(mapping).astype("Int64")
+
+    fk_df = fk_df.copy()
+    fk_df[key] = fk_ids.map(mapping).astype("Int64")
+    return dim_df, fk_df
+
+
+def _raise_on_unmapped_keys(fk_ids: pd.Series, mapping: dict, key: str) -> None:
+    """Raise ValueError if a non-null foreign key has no entry in *mapping*."""
+    missing_mask = fk_ids.notna() & ~fk_ids.isin(mapping)
+    if not missing_mask.any():
+        return
+    # Limit to 100 before materialising to avoid large memory allocation.
+    missing_ids = fk_ids[missing_mask].drop_duplicates().head(100).tolist()
+    sample = ", ".join(repr(v) for v in missing_ids[:5])
+    extra = "" if len(missing_ids) <= 5 else f" (and {len(missing_ids) - 5} more)"
+    raise ValueError(
+        f"Found unmapped non-null values for foreign key '{key}' while rewriting "
+        f"surrogate keys: {sample}{extra}"
+    )
+
+
+def _check_code_widths(frames: dict[str, pd.DataFrame]) -> None:
+    """Raise if a code column holds values wider than the canonical DDL allows.
+
+    Code-bearing columns must not be silently truncated: if source values exceed
+    the DDL width, the mapping or DDL must be corrected explicitly. Raising here
+    catches data corruption before the insert.
+    """
+    for col, max_len in _CODE_LIMITS.items():
+        for df_name, df in frames.items():
+            if col not in df.columns:
+                continue
+            nonnull = df[col].dropna()
+            too_long = nonnull[nonnull.astype(str).str.len() > max_len]
+            if not too_long.empty:
+                raise ValueError(
+                    f"Column '{col}' in {df_name} contains values longer than "
+                    f"{max_len} characters.  Refusing to truncate code-bearing data; "
+                    f"widen the canonical DDL or correct the source mapping.  "
+                    f"Example value: {too_long.iloc[0]!r}"
+                )
+
+
+def _truncate_descriptive(frames: dict[str, pd.DataFrame]) -> None:
+    """Trim descriptive (non-code) columns in place to the DDL VARCHAR widths.
+
+    Uses pandas nullable StringDtype so NAs are preserved as NA (not 'nan').
+    """
+    for col, max_len in _VARCHAR_LIMITS.items():
+        for df in frames.values():
+            if col in df.columns:
+                df[col] = df[col].astype(pd.StringDtype()).str[:max_len]
 
 
 def _insert_dataframes(
@@ -78,52 +181,6 @@ def _insert_dataframes(
     providers_df = providers_df[[c for c in provider_cols if c in providers_df.columns]]
     claims_df = claims_df[[c for c in claim_cols if c in claims_df.columns]]
 
-    # Map non-numeric external IDs to surrogate BIGINT keys expected by the
-    # canonical DDL. If a client provides string IDs (eg. 'P01') we create a
-    # numeric mapping and rewrite both the dimension and claim foreign keys.
-    def _map_to_surrogate(dim_df: pd.DataFrame, key: str, fk_df: pd.DataFrame):
-        if key not in dim_df.columns or key not in fk_df.columns:
-            return dim_df, fk_df
-        # If values are already integer-like, leave alone
-        if pd.api.types.is_integer_dtype(dim_df[key]) and pd.api.types.is_integer_dtype(fk_df[key]):
-            return dim_df, fk_df
-
-        # If all non-null dimension values are purely numeric strings (e.g. "1001"),
-        # preserve their original numeric values instead of assigning new surrogates.
-        numeric_dim = pd.to_numeric(dim_df[key], errors="coerce")
-        if numeric_dim.isna().sum() == dim_df[key].isna().sum():
-            dim_df = dim_df.copy()
-            dim_df[key] = numeric_dim.astype("Int64")
-            fk_df = fk_df.copy()
-            fk_df[key] = pd.to_numeric(fk_df[key], errors="coerce").astype("Int64")
-            return dim_df, fk_df
-
-        # Create consistent mapping based on the dimension's non-null unique values.
-        # Use pandas' nullable string dtype so missing values remain missing instead
-        # of becoming the literal strings "nan"/"<NA>".
-        orig_vals = dim_df[key].astype("string")
-        uniques = pd.Series(orig_vals.dropna().unique())
-        mapping = {orig: i + 1 for i, orig in enumerate(uniques)}
-
-        fk_ids = fk_df[key].astype("string")
-        missing_mask = fk_ids.notna() & ~fk_ids.isin(mapping)
-        if missing_mask.any():
-            # Limit to 100 before materialising to avoid large memory allocation.
-            missing_ids = fk_ids[missing_mask].drop_duplicates().head(100).tolist()
-            sample = ", ".join(repr(v) for v in missing_ids[:5])
-            extra = "" if len(missing_ids) <= 5 else f" (and {len(missing_ids) - 5} more)"
-            raise ValueError(
-                f"Found unmapped non-null values for foreign key '{key}' while rewriting "
-                f"surrogate keys: {sample}{extra}"
-            )
-
-        dim_df = dim_df.copy()
-        dim_df[key] = orig_vals.map(mapping).astype("Int64")
-
-        fk_df = fk_df.copy()
-        fk_df[key] = fk_ids.map(mapping).astype("Int64")
-        return dim_df, fk_df
-
     providers_df, claims_df = _map_to_surrogate(providers_df, "provider_id", claims_df)
     members_df, claims_df = _map_to_surrogate(members_df, "member_id", claims_df)
 
@@ -131,42 +188,9 @@ def _insert_dataframes(
     # so Postgres auto-generates valid integer PKs.
     claims_df = claims_df.drop(columns=["claim_id"], errors="ignore")
 
-    # Code-bearing columns must not be silently truncated — if source values
-    # exceed the canonical DDL width the mapping or DDL must be corrected
-    # explicitly.  Raise early so data corruption is caught before insert.
-    _code_limits = {
-        "diagnosis_code": 8,
-        "procedure_code": 8,
-    }
-    for col, max_len in _code_limits.items():
-        for df_name, df in (
-            ("claims", claims_df),
-            ("members", members_df),
-            ("providers", providers_df),
-        ):
-            if col in df.columns:
-                _nonnull = df[col].dropna()
-                _too_long = _nonnull[_nonnull.astype(str).str.len() > max_len]
-                if not _too_long.empty:
-                    raise ValueError(
-                        f"Column '{col}' in {df_name} contains values longer than "
-                        f"{max_len} characters.  Refusing to truncate code-bearing data; "
-                        f"widen the canonical DDL or correct the source mapping.  "
-                        f"Example value: {_too_long.iloc[0]!r}"
-                    )
-
-    # Truncate descriptive (non-code) fields to DDL VARCHAR limits.
-    # Use pandas nullable StringDtype so NAs are preserved as NA (not 'nan').
-    _varchar_limits = {
-        "place_of_service": 20,
-        "gender": 10,
-        "region": 50,
-        "specialty": 80,
-    }
-    for col, max_len in _varchar_limits.items():
-        for df in (claims_df, members_df, providers_df):
-            if col in df.columns:
-                df[col] = df[col].astype(pd.StringDtype()).str[:max_len]
+    frames = {"claims": claims_df, "members": members_df, "providers": providers_df}
+    _check_code_widths(frames)
+    _truncate_descriptive(frames)
 
     members_df.to_sql("member", eng, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
     providers_df.to_sql("provider", eng, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
@@ -185,19 +209,20 @@ def load_from_client_csv(config_path: str) -> None:
     config_path:
         Path to a client YAML config file under ``config/clients/``.
     """
-    from .client_ingest import load_client_data  # noqa: PLC0415
-
     dfs = load_client_data(config_path)
     _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"])
     logger.info("Done loading client CSV data from '%s'.", config_path)
 
 
 def main(parsed_args):
-    """Entry point: load data (Kaggle or client CSV) into the database."""
+    """Entry point: load data (Kaggle or client CSV) into the database.
+
+    Config paths must stay inside the project folder.
+    """
     if parsed_args.client_config:
-        load_from_client_csv(parsed_args.client_config)
+        load_from_client_csv(safe_path(parsed_args.client_config))
     else:
-        load_from_kaggle(parsed_args.kaggle_config, parsed_args.kaggle_dataset)
+        load_from_kaggle(safe_path(parsed_args.kaggle_config), parsed_args.kaggle_dataset)
 
 
 if __name__ == "__main__":

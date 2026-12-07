@@ -41,6 +41,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from sqlalchemy import text
 
+from src.paths import safe_path
+
 logger = logging.getLogger(__name__)
 
 STATS_FILE = "pipeline_stats.json"
@@ -721,20 +723,6 @@ def build_site(
     return clients
 
 
-def safe_dir(path: str, base: str | None = None) -> str:
-    """Return *path* as an absolute path, refusing anything outside *base*.
-
-    *base* defaults to the current working directory (the repo checkout in CI).
-    This stops a command-line argument such as ``../../etc`` from making the
-    script read or write files outside the project.
-    """
-    root = os.path.realpath(base or os.getcwd())
-    full = os.path.realpath(os.path.join(root, path))
-    if full != root and not full.startswith(root + os.sep):
-        raise ValueError(f"Path must stay inside {root}: {path}")
-    return full
-
-
 def _passkey_from_env() -> str | None:
     """Read the service passkey from DIAGNOSTICS_PASSKEY (a GitHub Actions secret).
 
@@ -768,15 +756,15 @@ def main(argv: list[str] | None = None) -> None:
         from src.utils import get_engine  # pylint: disable=import-outside-toplevel
 
         collect_stats(
-            safe_dir(args.output_dir),
+            safe_path(args.output_dir),
             args.client,
             args.client_name or args.client,
             engine=get_engine(),
         )
     else:
         build_site(
-            safe_dir(args.artifacts_dir),
-            safe_dir(args.pages_dir),
+            safe_path(args.artifacts_dir),
+            safe_path(args.pages_dir),
             run=RunInfo.from_env(),
             passkey=_passkey_from_env(),
         )

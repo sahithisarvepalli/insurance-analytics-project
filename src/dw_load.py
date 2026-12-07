@@ -9,6 +9,7 @@ Summary tables are created dynamically from the CSV outputs produced by src.tran
 so they always reflect the latest aggregation logic without a rigid schema constraint.
 """
 
+import argparse
 import json
 import os
 from datetime import UTC, date, datetime
@@ -18,9 +19,11 @@ import duckdb
 import pandas as pd
 from sqlalchemy.engine import Engine
 
+from .paths import safe_path
 from .utils import get_engine, logger
 
 _DEFAULT_DW_PATH = "outputs/insurance_dw.duckdb"
+_DEFAULT_REPORT_DIR = "build/reports"
 
 
 def _read_ddl() -> str:
@@ -261,7 +264,7 @@ def load_summaries(dw: duckdb.DuckDBPyConnection, output_dir: str = "outputs") -
 
 def run_dw_load(
     path: str = _DEFAULT_DW_PATH,
-    report_dir: str = "build/reports",
+    report_dir: str = _DEFAULT_REPORT_DIR,
     output_dir: str = "outputs",
 ) -> None:
     """Orchestrate the full DW load: dimensions → fact table → summary tables.
@@ -298,7 +301,7 @@ def run_dw_load(
         dw.close()
 
 
-def _write_qa_report(results: dict, report_dir: str = "build/reports") -> None:
+def _write_qa_report(results: dict, report_dir: str = _DEFAULT_REPORT_DIR) -> None:
     """Persist quality-check results as a timestamped JSON file in *report_dir*."""
     os.makedirs(report_dir, exist_ok=True)
     payload = {
@@ -311,9 +314,8 @@ def _write_qa_report(results: dict, report_dir: str = "build/reports") -> None:
     logger.info("DW QA report written → %s", dest)
 
 
-if __name__ == "__main__":
-    import argparse
-
+def main(argv: list[str] | None = None) -> None:
+    """Command-line entry point. Paths must stay inside the project folder."""
     ap = argparse.ArgumentParser(description="Load the insurance DuckDB data warehouse.")
     ap.add_argument(
         "--dw-path",
@@ -328,8 +330,16 @@ if __name__ == "__main__":
     )
     ap.add_argument(
         "--report-dir",
-        default="build/reports",
+        default=_DEFAULT_REPORT_DIR,
         help="Directory where the DW QA JSON report is written (default: build/reports).",
     )
-    _args = ap.parse_args()
-    run_dw_load(_args.dw_path, report_dir=_args.report_dir, output_dir=_args.output_dir)
+    args = ap.parse_args(argv)
+    run_dw_load(
+        safe_path(args.dw_path),
+        report_dir=safe_path(args.report_dir),
+        output_dir=safe_path(args.output_dir),
+    )
+
+
+if __name__ == "__main__":
+    main()
