@@ -31,6 +31,9 @@ from airflow import DAG
 SCHEDULE = os.getenv("AIRFLOW_PIPELINE_SCHEDULE", "0 6 * * *")  # daily 06:00
 PROJECT_DIR = os.getenv("AIRFLOW_PROJECT_DIR", "/workspaces/insurance-analytics-project")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@db:5432/insurdb")
+# Python that has the pipeline packages. In the Airflow containers this is a
+# separate virtual environment (see airflow/Dockerfile).
+PY = os.getenv("PIPELINE_PYTHON", "python")
 
 # Path to the Kaggle dataset config file.
 KAGGLE_CONFIG = os.getenv("KAGGLE_CONFIG", f"{PROJECT_DIR}/config/kaggle.yaml")
@@ -66,7 +69,7 @@ with DAG(
     kaggle_ingest = BashOperator(
         task_id="kaggle_ingest",
         bash_command=(
-            f"cd {PROJECT_DIR} && " "python -m src.load " f"--kaggle-config {KAGGLE_CONFIG}"
+            f"cd {PROJECT_DIR} && " f"{PY} -m src.load " f"--kaggle-config {KAGGLE_CONFIG}"
         ),
         env={
             **TASK_ENV,
@@ -77,26 +80,26 @@ with DAG(
 
     transform = BashOperator(
         task_id="run_transform_kpis",
-        bash_command=f"cd {PROJECT_DIR} && python -m src.transform",
+        bash_command=f"cd {PROJECT_DIR} && {PY} -m src.transform",
         env=TASK_ENV,
     )
 
     model = BashOperator(
         task_id="run_ml_model",
-        bash_command=f"cd {PROJECT_DIR} && python -m src.model",
+        bash_command=f"cd {PROJECT_DIR} && {PY} -m src.model",
         env=TASK_ENV,
     )
 
     dw_load = BashOperator(
         task_id="load_duckdb_warehouse",
-        bash_command=f"cd {PROJECT_DIR} && python -m src.dw_load",
+        bash_command=f"cd {PROJECT_DIR} && {PY} -m src.dw_load",
         env=TASK_ENV,
     )
 
     report = BashOperator(
         task_id="generate_excel_report",
         bash_command=(
-            f"cd {PROJECT_DIR} && " "python -m src.report --out outputs/insurance_summary.xlsx"
+            f"cd {PROJECT_DIR} && " f"{PY} -m src.report --out outputs/insurance_summary.xlsx"
         ),
         env=TASK_ENV,
     )
