@@ -44,6 +44,4 @@ htmlcov/
 
 # Airflow runtime logs
 airflow/logs/
-!airflow/logs/.gitkeep
 .coverage
-build/
