@@ -46,10 +46,10 @@
                 "eamodio.gitlens",
                 "GitHub.copilot",
                 "esbenp.prettier-vscode",
-                "ms-vscode.vscode-markdownlint",
+                "DavidAnson.vscode-markdownlint",
                 "streetsidesoftware.code-spell-checker",
                 "gruntfuggly.todo-tree",
-                "ms-vscode.vscode-docker",
+                "ms-azuretools.vscode-docker",
                 "ryanluker.vscode-coverage-gutters",
                 "redhat.vscode-yaml"
             ],
