@@ -32,19 +32,9 @@ pip install --upgrade pip setuptools wheel >/dev/null
 pip install -r requirements.txt
 pip install -e .[dev]
 
-# Step 2b: Install Apache Airflow (for DAG linting in pre-commit)
-# Uses the official constraint file to prevent dependency conflicts
-echo "🌊 Installing Apache Airflow (for linting)..."
-AIRFLOW_VERSION=2.10.4
-CONSTRAINT_URL="https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.11.txt"
-pip install "apache-airflow==${AIRFLOW_VERSION}" --constraint "${CONSTRAINT_URL}" || \
-    echo "⚠️  Airflow install failed — DAG linting may show import errors"
-
-# Airflow's constraint file downgrades SQLAlchemy to 1.x, which breaks pandas 2.x.
-# Re-pin SQLAlchemy to the version required by requirements.txt.
-echo "🔧 Re-pinning SQLAlchemy>=2.0 (overrides Airflow constraint)..."
-pip install "SQLAlchemy>=2.0.0,<3.0.0" --upgrade --quiet || \
-    echo "⚠️  SQLAlchemy re-pin failed"
+# Airflow is not installed here. Its constraint file downgrades SQLAlchemy,
+# certifi, psutil and others below what this project needs. Run Airflow in its
+# own containers instead: make airflow-up (airflow/docker-compose-airflow.yml).
 
 # Step 3: Set up pre-commit hooks
 echo "🔗 Setting up pre-commit hooks..."
