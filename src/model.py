@@ -63,9 +63,11 @@ def _fit_and_score(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> tuple[floa
     can_stratify = y.nunique() > 1 and not class_counts.empty and class_counts.min() >= 2
 
     if can_stratify:
-        Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
-        model.fit(Xtr, ytr)
-        return model.score(Xte, yte), "LogisticRegression accuracy"
+        x_train, x_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, stratify=y, random_state=42
+        )
+        model.fit(x_train, y_train)
+        return model.score(x_test, y_test), "LogisticRegression accuracy"
 
     logger.warning(
         "Fallback model path used due to insufficient class counts for stratified split: %s",
