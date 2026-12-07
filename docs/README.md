@@ -18,3 +18,19 @@ make check            # lint, types, tests, bandit and radon
 make airflow-up       # Airflow UI on :8080 (run from the host, not the container)
 make airflow-smoke    # check the DAG loads and one task runs
 ```
+
+## Repository layout
+
+```
+src/            pipeline stages, one module per stage; sql/ holds the PostgreSQL and DuckDB DDL
+tests/          pytest unit tests; integration/ runs against the DuckDB warehouse
+config/         database and Kaggle config; clients/ holds per-client column maps
+airflow/        DAG, Dockerfile and compose file for local Airflow
+.github/        CI, scheduled and reusable workflows, composite actions, helper scripts
+.devcontainer/  dev container image, compose (app + db) and setup scripts
+scripts/        sample data generator, local dashboard server
+notebooks/      exploration notebooks, see notebooks/README.md
+examples/       standalone concept scripts and SAS ↔ pandas comparisons
+```
+
+`data/` and `outputs/` are created at run time and are not committed.
