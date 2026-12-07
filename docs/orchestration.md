@@ -48,6 +48,11 @@ make airflow-up
 Run this after `make airflow-up`, in the same WSL terminal, from the repo folder.
 It takes about a minute and does not need Kaggle data.
 
+The short way is `make airflow-smoke`, which runs both checks below and prints
+PASS or FAIL. CI runs the same script in the `airflow-smoke` job of
+`ci-postgres.yml`, so a pull request that breaks the DAG or the Airflow setup
+goes red before it can be merged.
+
 ```bash
 export AIRFLOW_UID=$(id -u)
 F=airflow/docker-compose-airflow.yml

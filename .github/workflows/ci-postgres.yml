@@ -14,6 +14,8 @@ on:
       - ".github/workflows/client-analytics.yml"
       - ".github/workflows/run-pipeline.yml"
       - ".github/workflows/scheduled-pipeline.yml"
+      - "airflow/**"
+      - ".devcontainer/docker-compose.yml"
   pull_request:
     branches: [main, master]
     paths:
@@ -23,6 +25,9 @@ on:
       - "pyproject.toml"
       - ".github/workflows/**"
       - ".github/actions/**"
+      - ".github/scripts/**"
+      - "airflow/**"
+      - ".devcontainer/docker-compose.yml"
 
 # Read-only by default. Jobs that need more (SonarCloud) ask for it themselves.
 permissions:
@@ -86,6 +91,44 @@ jobs:
       seed-db: true # use fixed test fixtures — fast and no Kaggle creds needed in CI
       artifact-suffix: "-ci" # avoid 409 conflict with publish-pages-main artifacts in same run
     secrets: inherit
+
+  # ── JOB 2d: Airflow smoke test ───────────────────────────────────────────────
+  # Starts the same Airflow stack as `make airflow-up`, next to the dev
+  # container's Postgres, then checks that the DAG imports and that one real
+  # task runs end to end. Catches a broken DAG, a missing package in the
+  # pipeline venv, or a network/mount mistake before merge.
+  airflow-smoke:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start project database (dev container's db service)
+        run: docker compose -f .devcontainer/docker-compose.yml up -d --wait db
+
+      - name: Start Airflow
+        run: make airflow-up
+
+      - name: Seed test data
+        run: |
+          export AIRFLOW_UID=$(id -u)
+          docker compose -f airflow/docker-compose-airflow.yml exec -T airflow-scheduler \
+            bash -c 'cd "$AIRFLOW_PROJECT_DIR" && "$PIPELINE_PYTHON" .github/scripts/seed_test_db.py'
+
+      - name: Smoke test
+        run: bash .github/scripts/airflow_smoke_test.sh
+
+      - name: Show Airflow logs on failure
+        if: failure()
+        run: |
+          AIRFLOW_UID=$(id -u) docker compose -f airflow/docker-compose-airflow.yml logs --tail 100
+          docker compose -f .devcontainer/docker-compose.yml logs --tail 50 db
+
+      - name: Stop containers
+        if: always()
+        run: |
+          make airflow-down || true
+          docker compose -f .devcontainer/docker-compose.yml down -v || true
 
   # ── JOB 2c: Collect coverage & upload ────────────────────────────────────────
   # Each job gets a fresh runner, so this job spins up its own Postgres service
