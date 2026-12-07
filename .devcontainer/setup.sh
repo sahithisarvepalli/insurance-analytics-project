@@ -27,15 +27,12 @@ unset _gcfg
 git config --global --add safe.directory /workspaces/insurance-analytics-project || true
 
 # Step 2: Install Python dependencies
-echo "📦 Installing Python dependencies..."
-# Remove metadata left by an earlier editable install in this folder, so pip
-# does not report the project as installed with missing dependencies.
+echo "📦 Installing the project package..."
+# The dependencies are already in the image (see .devcontainer/Dockerfile), so
+# this only links src/ into Python. --no-deps keeps it to a few seconds.
+# Remove metadata left by an earlier editable install in this folder first.
 rm -rf ./*.egg-info
-# wheel is not upgraded: wheel 0.46+ needs packaging>=24, but safety 2.x
-# (used by `make security`) pins packaging<22.
-pip install --upgrade pip setuptools >/dev/null
-pip install -r requirements.txt
-pip install -e .[dev]
+pip install --no-deps -e .
 
 # Airflow is not installed here. Its constraint file downgrades SQLAlchemy,
 # certifi, psutil and others below what this project needs. Run Airflow in its

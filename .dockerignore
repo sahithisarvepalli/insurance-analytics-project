@@ -1,0 +1,4 @@
+# The dev container builds from the repo root only to copy the requirements
+# files. Send nothing else to Docker, so builds stay fast and outputs/data stay out.
+*
+!requirements*.txt

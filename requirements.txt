@@ -1,54 +1,24 @@
+# ============================================
+# Core pipeline dependencies (src/)
+# ============================================
+# This is the single list of runtime packages. pyproject.toml reads it, so
+# `pip install -e .` and `pip install -r requirements.txt` install the same set.
+#
+# Other lists:
+#   requirements-dev.txt        tests, linters, pre-commit, notebook kernel
+#   requirements-dashboard.txt  plotly, for src/generate_html_report.py
+#   requirements-notebooks.txt  JupyterLab browser UI (make run-jupyterlab)
+# ============================================
 
-# ============================================
-# Core Data & Database
-# ============================================
 pandas>=2.2.0,<3.0.0
 numpy>=1.26.0,<2.0.0
-SQLAlchemy>=2.0.0,<3.0.0
+# Below 2.1: SQLAlchemy 2.1 maps plain "postgresql://" URLs (used by the dev
+# container and Airflow, and by psql) to psycopg 3, which is not installed.
+SQLAlchemy>=2.0.0,<2.1
 psycopg2-binary>=2.9.0,<3.0.0
 pyyaml>=6.0.0,<7.0.0
-
-# ============================================
-# Data Warehouse
-# ============================================
 duckdb>=1.2.0,<2.0.0
-
-# ============================================
-# Kaggle API
-# ============================================
-kaggle>=1.6.0,<3.0.0
-
-# ============================================
-# Modeling & ML
-# ============================================
 scikit-learn>=1.4.0,<2.0.0
-
-# Note: matplotlib, seaborn, plotly and all Jupyter packages have been moved
-# to requirements-notebooks.txt — they are not used by the core pipeline.
-
-# ============================================
-# Development & Testing
-# ============================================
-pytest>=8.0.0,<9.0.0
-pytest-cov>=4.1.0,<5.0.0
-pytest-mock>=3.12.0,<4.0.0
-mypy>=1.8.0,<2.0.0
+kaggle>=1.6.0,<3.0.0
+# Used by src/report.py to write the Excel report
 openpyxl>=3.1.0,<4.0.0
-
-# ============================================
-# Code Quality & Linting
-# ============================================
-ruff>=0.1.0,<1.0.0
-bandit>=1.7.0,<2.0.0
-radon>=6.0.0,<7.0.0
-pylint>=3.0.0,<4.0.0
-pre-commit>=3.6.0,<4.0.0
-docformatter>=1.7.0,<2.0.0
-
-# Used by `make quality` (cohesion -d src, vulture src, xenon src),
-# `make security` (safety check), and `make docs` / scripts/check_quality.sh (pydocstyle src)
-safety>=2.3.0,<3.0.0
-vulture>=2.10,<3.0.0
-xenon>=0.9.0,<1.0.0
-cohesion>=1.0.0,<2.0.0
-pydocstyle>=6.3.0,<7.0.0

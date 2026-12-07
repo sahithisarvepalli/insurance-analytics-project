@@ -83,41 +83,16 @@ row_count=$(psql "$DATABASE_URL" -t -c "SELECT COUNT(*) FROM insurance.claim;" 2
 if [ "$row_count" -gt 0 ]; then
     success "Found $row_count existing claims - skipping data generation"
 else
-    # Step 5: Generate synthetic data
-    status "🎲 Generating synthetic data..."
-    mkdir -p data notebooks/outputs
-
-    GEN_OUTPUT=$(python -m src.generate_synthetic \
-        --rows-members 2000 \
-        --rows-providers 300 \
-        --rows-claims 5000 \
-        --out-dir data/ 2>&1)
-    GEN_EXIT=$?
-
-    if [ $GEN_EXIT -eq 0 ]; then
-        success "Generated synthetic data: 2000 members, 300 providers, 5000 claims"
+    # Step 5: Seed a small set of sample rows (the same fixtures CI uses).
+    # Run `make kaggle-load` later for the full Kaggle dataset.
+    status "🎲 Seeding sample data..."
+    if SEED_OUTPUT=$(python .github/scripts/seed_test_db.py 2>&1); then
+        success "Sample data loaded"
+        row_count=$(psql "$DATABASE_URL" -t -c "SELECT COUNT(*) FROM insurance.claim;" | tr -d ' ')
     else
-        error "Failed to generate synthetic data"
+        error "Failed to seed sample data"
         echo "Error details:"
-        echo "$GEN_OUTPUT"
-        exit 1
-    fi
-
-    # Step 6: Load data into database
-    status "📥 Loading data into database..."
-    LOAD_OUTPUT=$(python -m src.load \
-        --from-csv \
-        --members data/sample_members.csv \
-        --providers data/sample_providers.csv \
-        --claims data/sample_claims.csv 2>&1)
-    LOAD_EXIT=$?
-
-    if [ $LOAD_EXIT -eq 0 ]; then
-        success "Data loaded successfully"
-    else
-        error "Failed to load data into database"
-        echo "Error details:"
-        echo "$LOAD_OUTPUT"
+        echo "$SEED_OUTPUT"
         exit 1
     fi
 fi

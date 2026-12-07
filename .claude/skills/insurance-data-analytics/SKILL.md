@@ -57,7 +57,6 @@ outputs/
   insurance_summary.xlsx  # Six-sheet Excel report combining all the above
   insurance_dw.duckdb     # DuckDB analytical data warehouse (star schema)
 scripts/
-  check_quality.sh         # Comprehensive quality check script
   generate_sample_data.py  # Generate realistic sample CSVs
   serve_dashboard.py       # Dev server for dashboards
 examples/
@@ -257,7 +256,7 @@ cp .env.example .env
 ```bash
 make run-jupyterlab   # opens http://localhost:8888
 # or
-make run-jupyter      # opens http://localhost:8889
+make run-jupyterlab   # opens http://localhost:8888
 ```
 
 Notebooks live in the `notebooks/` directory. Import project modules with:

@@ -9,24 +9,31 @@
 # ---------------------------------------------------------------------------
 
 x-airflow-common: &airflow-common
-  image: apache/airflow:2.10.4-python3.11
+  build:
+    context: ..
+    dockerfile: airflow/Dockerfile
+  image: insurance-airflow:2.10.4
+  # Run as your own user so task logs and outputs/ stay writable.
+  # `make airflow-up` sets AIRFLOW_UID for you.
+  user: "${AIRFLOW_UID:-50000}:0"
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # One web worker instead of four: saves memory on small laptops.
+    AIRFLOW__WEBSERVER__WORKERS: "1"
     AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
     # Your project's database — used by the DAG tasks
     DATABASE_URL: postgresql://postgres:postgres@db:5432/insurdb
     AIRFLOW_PROJECT_DIR: /workspaces/insurance-analytics-project
     PYTHONPATH: /workspaces/insurance-analytics-project
-    _PIP_ADDITIONAL_REQUIREMENTS: >-
-      pandas>=2.2 numpy>=1.26 sqlalchemy>=2.0 psycopg2-binary>=2.9
-      scikit-learn>=1.4 openpyxl>=3.1 pyyaml>=6.0 kaggle>=1.6.0
+    # Python with the pipeline packages (built into the image, see airflow/Dockerfile)
+    PIPELINE_PYTHON: /home/airflow/pipeline-venv/bin/python
   volumes:
     - ../airflow/dags:/opt/airflow/dags        # your DAGs folder
     - ../airflow/logs:/opt/airflow/logs        # task logs
     - ../airflow/plugins:/opt/airflow/plugins  # custom plugins (if any)
-    - ../../insurance-analytics-project:/workspaces/insurance-analytics-project:cached
+    - ..:/workspaces/insurance-analytics-project:cached
   networks:
     - insurance-network
 
@@ -51,18 +58,16 @@ services:
   # --- One-shot: create Airflow tables + admin user -------------------------
   airflow-init:
     <<: *airflow-common
-    entrypoint: /bin/bash
-    command: >
-      -c "
-        airflow db migrate &&
-        airflow users create
-          --username admin
-          --firstname Admin
-          --lastname User
-          --role Admin
-          --email admin@example.com
-          --password admin
-      "
+    # The image's own entrypoint migrates the database and creates the admin
+    # user from these variables. Keeping that entrypoint also lets Airflow run
+    # as your user ID (see `user:` above).
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
     depends_on:
       airflow-postgres:
         condition: service_healthy
@@ -98,4 +103,7 @@ volumes:
 
 networks:
   insurance-network:
-    external: true   # reuse the network from .devcontainer/docker-compose.yml
+    # The dev container's network. Compose prefixes it with the project name
+    # from .devcontainer/docker-compose.yml, so start the dev container first.
+    name: insurance-analytics_insurance-network
+    external: true

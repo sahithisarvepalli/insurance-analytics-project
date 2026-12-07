@@ -7,26 +7,21 @@
     "initializeCommand": ["bash", ".devcontainer/pre-init.sh"],
     "remoteEnv": {
         "DATABASE_URL": "postgresql://postgres:postgres@db:5432/insurdb",
-        "PYTHONPATH": "/workspaces/insurance-analytics-project",
-        "JUPYTER_ENABLE_LAB": "yes"
+        "PYTHONPATH": "/workspaces/insurance-analytics-project"
     },
     "postCreateCommand": "bash .devcontainer/setup.sh",
-    "forwardPorts": [5432, 8080, 8888, 8889],
+    "forwardPorts": [5432, 8000, 8888],
     "portsAttributes": {
         "5432": {
             "label": "PostgreSQL",
             "onAutoForward": "silent"
         },
-        "8080": {
-            "label": "Airflow UI",
+        "8000": {
+            "label": "Dashboard",
             "onAutoForward": "notify"
         },
         "8888": {
             "label": "Jupyter Lab",
-            "onAutoForward": "notify"
-        },
-        "8889": {
-            "label": "Jupyter Notebook",
             "onAutoForward": "notify"
         }
     },
@@ -37,8 +32,6 @@
                 "ms-python.vscode-pylance",
                 "ms-python.debugpy",
                 "charliermarsh.ruff",
-                "sonarsource.sonarlint-vscode",
-                "ms-python.mypy-type-checker",
                 "ms-toolsai.jupyter",
                 "ms-toolsai.jupyter-renderers",
                 "mtxr.sqltools",
@@ -49,7 +42,6 @@
                 "DavidAnson.vscode-markdownlint",
                 "streetsidesoftware.code-spell-checker",
                 "gruntfuggly.todo-tree",
-                "ms-azuretools.vscode-docker",
                 "ryanluker.vscode-coverage-gutters",
                 "redhat.vscode-yaml"
             ],
@@ -124,8 +116,5 @@
                 ]
             }
         }
-    },
-    "features": {
-        "ghcr.io/devcontainers/features/git:1": {}
     }
 }

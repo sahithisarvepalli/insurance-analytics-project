@@ -7,7 +7,7 @@ on:
       - "src/**"
       - "tests/**"
       - "src/sql/**"
-      - "requirements.txt"
+      - "requirements*.txt"
       - "pyproject.toml"
       - "sonar-project.properties"
       - ".github/workflows/ci-postgres.yml"
@@ -19,16 +19,14 @@ on:
     paths:
       - "src/**"
       - "tests/**"
-      - "requirements.txt"
+      - "requirements*.txt"
       - "pyproject.toml"
       - ".github/workflows/**"
+      - ".github/actions/**"
 
+# Read-only by default. Jobs that need more (SonarCloud) ask for it themselves.
 permissions:
-  contents: read # allow checkout of source code
-  pull-requests: write # allow SonarCloud & Copilot agent to post PR comments/suggestions
-  security-events: write # allow uploading SARIF / security scan results
-  pages: write # required by publish-pages-main reusable workflow call
-  id-token: write # required for OIDC token used by deploy-pages
+  contents: read
 
 jobs:
   # ── JOB 1: Static Analysis & Linting ────────────────────────────────────────
@@ -77,6 +75,10 @@ jobs:
   # between client CSVs and the DB schema) before they reach production.
   client-analytics:
     needs: lint
+    permissions:
+      contents: read
+      pages: write # declared by the (skipped in CI) publish-dashboard job
+      id-token: write
     uses: ./.github/workflows/client-analytics.yml
     with:
       client: "all"
@@ -115,6 +117,8 @@ jobs:
 
       - name: Setup Python environment
         uses: ./.github/actions/setup-python-env
+        with:
+          dev-deps: "true"
 
       - name: Initialise and seed test database
         run: python .github/scripts/seed_test_db.py
@@ -126,15 +130,6 @@ jobs:
             --junitxml=build/reports/junit-report.xml \
             --cov=src \
             --cov-report=xml:build/reports/coverage.xml
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./build/reports/coverage.xml
-          flags: unittests
-          name: codecov-umbrella
-          fail_ci_if_error: false
 
       - name: Archive test results
         uses: actions/upload-artifact@v4
@@ -185,23 +180,6 @@ jobs:
             -Dsonar.organization=sahithisarvepalli
             -Dsonar.projectKey=sahithisarvepalli_insurance-analytics-project
             -Dsonar.host.url=https://sonarcloud.io
-
-  # ── JOB: Publish GitHub Pages on merge to main (full data) ────────────────
-  # This job runs only on pushes to `main` and only after SonarCloud passes.
-  # It invokes the reusable `client-analytics.yml` workflow with
-  # `seed-db: false` so the full Kaggle datasets are ingested and the
-  # `publish-dashboard` job inside the reusable workflow performs the
-  # Pages deploy. CI (seeded fixtures) will not publish Pages.
-  publish-pages-main:
-    name: Publish Dashboards (main)
-    needs: sonarcloud
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/client-analytics.yml
-    with:
-      client: "all"
-      called-by-ci: false
-      seed-db: false
-    secrets: inherit
 
   # ── GitHub Pages ────────────────────────────────────────────────────────────
   # Pages are NOT deployed from CI. The 20-row seed fixtures used here must

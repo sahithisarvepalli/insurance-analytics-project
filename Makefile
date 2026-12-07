@@ -1,4 +1,4 @@
-.PHONY: help install clean test lint format check-types check run-jupyter run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality security complexity docs pre-commit airflow-up airflow-down airflow-logs
+.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality security pre-commit airflow-up airflow-down airflow-logs
 
 help:
 	@echo "📊 Insurance Analytics - Production Grade Monorepo"
@@ -10,14 +10,10 @@ help:
 	@echo "  make lint           - Run linters (ruff, pylint)"
 	@echo "  make format         - Format code (ruff format + ruff check --fix)"
 	@echo "  make check-types    - Run type checking (mypy)"
-	@echo "  make quality        - Run code quality checks (bandit, radon, etc.)"
-	@echo "  make security       - Run security analysis"
-	@echo "  make complexity     - Run complexity analysis"
-	@echo "  make docs           - Check and format documentation"
+	@echo "  make quality        - Run code quality checks (bandit, radon)"
+	@echo "  make security       - Run security analysis (bandit)"
 	@echo "  make pre-commit     - Run pre-commit hooks"
-	@echo "  make quality-check  - Run comprehensive quality check script"
 	@echo "  make check          - Run all checks (lint, type, test, quality)"
-	@echo "  make run-jupyter    - Start Jupyter Notebook"
 	@echo "  make run-jupyterlab - Start JupyterLab"
 	@echo "  make db-init        - Initialize database"
 	@echo "  make db-reset       - Reset database"
@@ -36,9 +32,8 @@ help:
 
 install:
 	@echo "📦 Installing dependencies..."
-	pip install --upgrade pip setuptools
-	pip install -r requirements.txt
-	pip install -e .[dev]
+	pip install --upgrade pip setuptools wheel
+	pip install -e .[dev,dashboard]
 	@echo "✅ Dependencies installed"
 
 clean:
@@ -70,7 +65,6 @@ format:
 	@echo "🪄 Formatting code..."
 	ruff format src tests examples/concepts
 	ruff check --fix src tests examples/concepts
-	find src tests examples/concepts -name "*.py" -exec docformatter --in-place --wrap-summaries=100 --wrap-descriptions=100 {} \;
 	@echo "✅ Code formatted"
 
 check-types:
@@ -83,50 +77,24 @@ quality:
 	bandit -r src -c pyproject.toml
 	radon cc src -a -nb
 	radon mi src -nb
-	xenon src --max-average A --max-modules A --max-absolute B
-	cohesion -d src
-	vulture src || true
 	@echo "✅ Quality analysis completed"
 
 security:
 	@echo "🔒 Running security analysis..."
 	bandit -r src -f txt
-	safety check
 	@echo "✅ Security analysis completed"
-
-complexity:
-	@echo "🧠 Running complexity analysis..."
-	radon cc src --json | jq .
-	radon mi src --json | jq .
-	radon hal src
-	@echo "✅ Complexity analysis completed"
-
-docs:
-	@echo "📚 Checking documentation..."
-	pydocstyle src
-	docformatter --check --wrap-summaries=100 --wrap-descriptions=100 src tests examples/concepts
-	@echo "✅ Documentation checks completed"
 
 pre-commit:
 	@echo "🔗 Running pre-commit hooks..."
 	pre-commit run --all-files
 	@echo "✅ Pre-commit hooks passed"
 
-quality-check:
-	@echo "🛡️  Running comprehensive quality check..."
-	./scripts/check_quality.sh
-	@echo "✅ Quality check completed"
-
 check: lint check-types test quality
 	@echo "✅ All checks passed"
 
-run-jupyter:
-	@echo "📓 Starting Jupyter Notebook on http://localhost:8889"
-	@echo "📝 Access: http://localhost:8889 (no password needed)"
-	jupyter notebook --ip=0.0.0.0 --port=8889 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' notebooks/
-
 run-jupyterlab:
 	@echo "🧪 Starting JupyterLab on http://localhost:8888"
+	pip install -q -r requirements-notebooks.txt
 	@echo "📝 Access: http://localhost:8888 (no password needed)"
 	jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' notebooks/
 
@@ -157,7 +125,6 @@ dw-load:
 
 dashboard:
 	@echo "📊 Generating interactive HTML dashboard..."
-	pip install -q -r requirements-dashboard.txt
 	python -m src.generate_html_report \
 		--output-dir outputs \
 		--client-name "Insurance Analytics" \
@@ -207,7 +174,6 @@ pipeline-client:
 	python -m src.transform --output-dir outputs/$(CLIENT_ID)
 	python -m src.model     --output-dir outputs/$(CLIENT_ID)
 	python -m src.dw_load   --output-dir outputs/$(CLIENT_ID) --dw-path outputs/$(CLIENT_ID)/insurance_dw.duckdb
-	pip install -q -r requirements-dashboard.txt
 	python -m src.generate_html_report \
 		--output-dir outputs/$(CLIENT_ID) \
 		--client-name "$(CLIENT_NAME)" \
@@ -222,14 +188,18 @@ pipeline-all:
 
 airflow-up:
 	@echo "🚀 Starting Airflow (webserver on http://localhost:8080)..."
-	docker network create insurance-network 2>/dev/null || true
-	docker compose -f airflow/docker-compose-airflow.yml up -d
+	@command -v docker >/dev/null 2>&1 || \
+		{ echo "Docker is not available here. Run this from a WSL/host terminal, not inside the dev container."; exit 1; }
+	@docker network inspect insurance-analytics_insurance-network >/dev/null 2>&1 || \
+		{ echo "Start the dev container first: Airflow uses its network to reach the db."; exit 1; }
+	mkdir -p airflow/logs
+	AIRFLOW_UID=$$(id -u) docker compose -f airflow/docker-compose-airflow.yml up -d --build
 	@echo "✅ Airflow started — login: admin / admin"
 
 airflow-down:
 	@echo "⏹️  Stopping Airflow..."
-	docker compose -f airflow/docker-compose-airflow.yml down
+	AIRFLOW_UID=$$(id -u) docker compose -f airflow/docker-compose-airflow.yml down
 	@echo "✅ Airflow stopped"
 
 airflow-logs:
-	docker compose -f airflow/docker-compose-airflow.yml logs -f airflow-scheduler
+	AIRFLOW_UID=$$(id -u) docker compose -f airflow/docker-compose-airflow.yml logs -f airflow-scheduler

@@ -31,18 +31,58 @@ Apache Airflow is **free and open-source** (no sign-up required).
 ### Quick Start
 
 ```bash
-# 1. Make sure the dev container is running (creates the shared Docker network)
+# 1. Open the repo in the dev container (VS Code: Reopen in Container).
+#    It runs the project database ("db") that Airflow's tasks write to.
 
-# 2. From a HOST terminal (not the dev container), start Airflow:
-cd airflow
-docker compose -f docker-compose-airflow.yml up -d
+# 2. From a WSL / host terminal in the repo folder (NOT inside the dev
+#    container, which has no Docker), start Airflow:
+make airflow-up
+#    The first run builds the image (a few minutes). Later runs are quick.
 
-# 3. Watch startup (wait for "Listening at: http://0.0.0.0:8080")
-docker compose -f docker-compose-airflow.yml logs -f airflow-webserver
-
-# 4. Open http://localhost:8080
+# 3. Open http://localhost:8080
 #    Username: admin  |  Password: admin
 ```
+
+### Smoke test: does the setup work?
+
+Run this after `make airflow-up`, in the same WSL terminal, from the repo folder.
+It takes about a minute and does not need Kaggle data.
+
+```bash
+export AIRFLOW_UID=$(id -u)
+F=airflow/docker-compose-airflow.yml
+
+# Check A: the DAG file loads
+docker compose -f $F exec airflow-scheduler airflow dags list-import-errors
+#   Expected: "No data found" (meaning no import errors)
+
+# Check B: one real task runs end to end
+docker compose -f $F exec airflow-scheduler \
+  airflow tasks test insurance_analytics_pipeline run_transform_kpis 2026-12-07
+#   Expected near the end: "Marking task as SUCCESS"
+```
+
+`airflow tasks test` runs a single task right now, in the scheduler container,
+without the scheduler and without recording the run in Airflow's history. That
+makes it a safe check you can repeat as often as you like.
+
+**What each check proves**
+
+| Check | If it passes, this works | If it fails, look at |
+| ----- | ------------------------ | -------------------- |
+| `make airflow-up` finishes | The Airflow image builds, its own metadata database starts, and `airflow-init` creates the admin user | `docker compose -f $F logs airflow-init` |
+| A: no import errors | Airflow can read `airflow/dags/insurance_pipeline_dag.py` (the `airflow/dags` folder is mounted and the Python in it is valid) | The error text names the file and line |
+| B: task SUCCESS | 1. The repo is mounted at `/workspaces/insurance-analytics-project`.<br>2. The pipeline's own Python (`PIPELINE_PYTHON`, a separate venv in the image) has pandas, SQLAlchemy 2 and the other packages.<br>3. Airflow is on the dev container's Docker network, so the task can reach the `db` Postgres service.<br>4. The task can write to `outputs/` as your user. | The task log printed above `SUCCESS` / `FAILED` |
+| UI login at :8080 | The webserver is healthy | `docker compose -f $F logs airflow-webserver` |
+
+Why the separate Python: Airflow 2.10 needs SQLAlchemy 1.4, while the pipeline
+in `src/` needs SQLAlchemy 2.x. They cannot share one environment, so the image
+(`airflow/Dockerfile`) installs the pipeline packages into their own venv and
+the DAG runs every task with that Python.
+
+What the smoke test does **not** cover: the `kaggle_ingest` task (it needs
+Kaggle data cached in `data/kaggle/` from an earlier `make kaggle-load`),
+retries, the schedule, and failure alerts.
 
 ### Running the Pipeline
 
@@ -57,8 +97,7 @@ docker compose -f docker-compose-airflow.yml logs -f airflow-webserver
 ### Stop Airflow
 
 ```bash
-cd airflow
-docker compose -f docker-compose-airflow.yml down
+make airflow-down   # frees the memory; your data and admin user are kept
 ```
 
 ### Airflow UI at a Glance

@@ -78,7 +78,6 @@ _PROCEDURE_CODES = [
 _PLACES = ["Office", "Hospital", "Outpatient", "Urgent Care", "Emergency"]
 
 
-
 def generate_members(n: int, rng: np.random.Generator) -> pd.DataFrame:
     """Return a members DataFrame with proper schema matching the pipeline DDL."""
     member_ids = np.arange(1, n + 1)
