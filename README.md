@@ -15,6 +15,8 @@ publishes Excel and HTML reports.
 
 **Live reports:** [sahithisarvepalli.github.io/insurance-analytics-project](https://sahithisarvepalli.github.io/insurance-analytics-project/)
 
+Why it exists, what is built, and the roadmap: [docs/vision.md](docs/vision.md).
+
 ## Pipeline
 
 ```
