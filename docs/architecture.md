@@ -1,127 +1,79 @@
-# 🏗️ Architecture
+# Architecture
 
-> **Concept:** This project is an end-to-end **data pipeline** — raw insurance data flows through five stages and comes out the other end as a columnar data warehouse, business reports, and ML predictions.
+## Data flow
 
----
-
-## 🔄 ETL or ELT? — It's a Hybrid: **EtLT**
-
-The project follows a **hybrid EtLT** pattern (a common real-world approach):
-
-| Step                        | Pattern                               | Why                                                                                                                                                |
-| --------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kaggle_ingest.py`          | **ETL** (light-T before load)         | Column renaming, schema defaults, and FK validation are applied _before_ the data reaches PostgreSQL so only clean, conforming rows land in the DB |
-| `transform.py` + `model.py` | **ELT** (load first, transform in-DB) | Raw relational data already lives in PostgreSQL — transformations are expressed as SQL JOINs and Pandas aggregations _after_ the load              |
-| `dw_load.py`                | **ELT** (build DW from loaded data)   | Reads from the already-loaded PostgreSQL tables and transform CSV outputs to populate a DuckDB columnar star-schema warehouse                      |
-
-> **Summary:** The ingest phase does a small amount of column-mapping ETL to enforce the pipeline schema. Everything after that — KPI aggregation, ML modelling, and DW loading — is pure **ELT**: load raw data first, transform inside the system.
-
----
-
-## 🔄 The Big Picture
-
-Think of the pipeline like an assembly line. Each stage does one job and passes its output to the next.
-
-```
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│  📥 INGEST  │───▶│  🔧 TRANSFORM│──┐ │  📊 REPORT  │
-│             │    │             │  │ │             │
-│ Download &  │    │ Compute     │  ├▶│  🏛️ DW LOAD ├──▶│ Excel │
-│ load data   │    │ KPIs & stats│  │ │             │    │workbook│
-│ into DB     │    │ to CSVs     │  │ │ DuckDB      │    └────────┘
-└──────┬──────┘    └─────────────┘  │ │ star-schema │
-       │                            │ └──────▲──────┘
-       │           ┌─────────────┐  │        │
-       └──────────▶│  🤖 MODEL   │──┘        │
-                   │             │           │
-                   │ Predict     ├───────────┘
-                   │ high-cost   │
-                   │ members     │
-                   └─────────────┘
+```mermaid
+flowchart LR
+    S["Source files<br/>Kaggle or client CSV"] -->|"YAML column map"| I["ingest"]
+    I --> L["load.py<br/>PostgreSQL insurance schema"]
+    L --> T["transform.py<br/>5 KPI CSVs"]
+    L --> M["model.py<br/>model_metrics.txt"]
+    L --> W["dw_load.py<br/>DuckDB star schema + checks"]
+    T --> W
+    T --> R["report.py (Excel)<br/>generate_html_report.py (HTML)"]
+    M --> R
+    R --> P["build_pages.py<br/>GitHub Pages site"]
 ```
 
-_Transform and Model run in parallel (both read from PostgreSQL). DW Load waits for both before building the warehouse. Report and Dashboard are generated last from the same CSV outputs._
+Transform and model both read PostgreSQL and can run in parallel. The warehouse load needs the
+transform CSVs for its summary tables.
 
----
+## Stages
 
-## 📦 What Each Stage Does
+| Stage     | Code                                     | Output                                                       |
+| --------- | ---------------------------------------- | ------------------------------------------------------------ |
+| Ingest    | `kaggle_ingest.py`, `client_ingest.py`   | DataFrames in the pipeline schema                            |
+| Load      | `load.py`                                | `insurance.member`, `insurance.provider`, `insurance.claim`  |
+| Transform | `transform.py`                           | `kpis`, `monthly`, `loss_ratio`, `network_summary`, `diagnosis_summary` CSVs |
+| Model     | `model.py`                               | Logistic regression; high cost = top 10% of paid total       |
+| Warehouse | `dw_load.py`                             | `insurance_dw.duckdb`, `build/reports/dw_quality.json`       |
+| Reports   | `report.py`, `generate_html_report.py`   | `insurance_summary.xlsx`, `dashboard.html`                   |
+| Site      | `build_pages.py`                         | Pages hub, see [reports.md](reports.md)                      |
 
-| Stage            | File                           | What it does                                                             | Output                   |
-| ---------------- | ------------------------------ | ------------------------------------------------------------------------ | ------------------------ |
-| 📥 **Ingest**    | `kaggle_ingest.py` + `load.py` | Downloads dataset from Kaggle, maps columns, loads into DB               | 3 DB tables              |
-| 🔧 **Transform** | `transform.py`                 | Joins tables, computes KPIs, trends, loss ratios                         | 5 CSV files              |
-| 🤖 **Model**     | `model.py`                     | Trains logistic regression to flag high-cost members                     | `model_metrics.txt`      |
-| 🏛️ **DW Load**   | `dw_load.py`                   | Builds a DuckDB columnar star-schema warehouse (dims + fact + summaries) | `insurance_dw.duckdb`    |
-| 📊 **Report**    | `report.py`                    | Reads all outputs, assembles 6-sheet Excel workbook                      | `insurance_summary.xlsx` |
-| 🖥️ **Dashboard** | `generate_html_report.py`      | Builds a self-contained interactive Plotly HTML dashboard from the CSVs  | `dashboard.html`         |
+Shared helpers (DB engine, config loading) are in `utils.py`; output paths are in `paths.py`.
 
-> 💡 **SAS users:** Ingest = `PROC IMPORT`, Transform = `PROC MEANS/SQL`, Model = `PROC LOGISTIC`, DW Load = `PROC DATASETS` + summary tables, Report = `ODS Excel`
+## Tables
 
----
+**PostgreSQL (`insurance` schema)**, DDL in [`src/sql/ddl_create_tables.sql`](../src/sql/ddl_create_tables.sql):
+`member`, `provider`, `claim`. Claims reference members and providers through surrogate keys that
+`load.py` assigns.
 
-## 🗄️ Database Schema
+**DuckDB warehouse**, DDL in [`src/sql/ddl_dw.sql`](../src/sql/ddl_dw.sql):
 
-Data lives in a PostgreSQL schema called `insurance`. Think of it as a **star schema** — claims are at the centre, and member/provider tables describe who submitted them.
+| Table                | Type      | Source                                         |
+| -------------------- | --------- | ---------------------------------------------- |
+| `dim_member`         | Dimension | `insurance.member` plus derived `age_band`     |
+| `dim_provider`       | Dimension | `insurance.provider`                           |
+| `dim_date`           | Dimension | Generated calendar                             |
+| `fact_claims`        | Fact      | `insurance.claim`                              |
+| `summary_*`          | Summary   | The transform CSVs                             |
 
-```
-                    ┌──────────────┐
-                    │   👤 member  │
-                    │  (who)       │
-                    └──────┬───────┘
-                           │
-    ┌──────────────┐        │        ┌──────────────────────────┐
-    │  🏥 provider │────────┼───────▶│       💊 claim           │
-    │  (where)     │        │        │  (what was billed/paid)  │
-    └──────────────┘        │        └──────────────────────────┘
-```
+`run_quality_checks` then fails the load if a dimension is empty, a `claim_id` repeats, a fact row
+has no matching member, provider or date, or a key is NULL.
 
-| Table      | What it holds                                                   |
-| ---------- | --------------------------------------------------------------- |
-| `member`   | Who — patient age, gender, region, coverage dates               |
-| `provider` | Where — doctor/hospital specialty, network status               |
-| `claim`    | What — billed amount, paid amount, diagnosis code, service date |
+## Design decisions
 
-**Pipeline outputs** (CSVs written by `transform.py`):
+| Decision | Why |
+| -------- | --- |
+| Per-client YAML column maps (`config/clients/`, `config/kaggle.yaml`) | A new client layout is a config change, not a code change |
+| Light transform before load, the rest after (EtLT) | Only rows that fit the schema reach PostgreSQL; aggregation runs on loaded data |
+| PostgreSQL for the operational store, DuckDB for analytics | Relational integrity on load; fast columnar queries for reporting |
+| One job per stage, each a `python -m src.<stage>` CLI | Each stage can be rerun, tested and scheduled on its own |
+| Warehouse checks raise instead of warn | Bad data stops the run before it reaches a report |
+| Static Pages site, diagnostics encrypted in the page | Free hosting with no server; see [reports.md](reports.md) |
+| Airflow tasks run in a separate Python venv | Airflow 2.10 needs SQLAlchemy 1.4; the pipeline needs 2.x |
 
-| File                    | Answers the question…                                     |
-| ----------------------- | --------------------------------------------------------- |
-| `kpis.csv`              | What are the key claim metrics by age/region/network?     |
-| `monthly.csv`           | How do claim counts and costs change month by month?      |
-| `loss_ratio.csv`        | What % of billed amounts are actually being paid?         |
-| `network_summary.csv`   | Are members using in-network or out-of-network providers? |
-| `diagnosis_summary.csv` | Which diagnosis codes drive the most cost?                |
+## Known limits
 
-Full DDL: [`src/sql/ddl_create_tables.sql`](../src/sql/ddl_create_tables.sql)
+These are open on purpose and tracked as future work:
 
----
-
-## 🏛️ DuckDB Data Warehouse (Star Schema)
-
-`dw_load.py` builds a columnar **star-schema warehouse** in `outputs/insurance_dw.duckdb`:
-
-| Table                | Type      | Source                                               |
-| -------------------- | --------- | ---------------------------------------------------- |
-| `dim_member`         | Dimension | PostgreSQL `insurance.member` (+ derived `age_band`) |
-| `dim_provider`       | Dimension | PostgreSQL `insurance.provider`                      |
-| `dim_date`           | Dimension | Generated calendar spine (2010 → next year)          |
-| `fact_claims`        | Fact      | PostgreSQL `insurance.claim`                         |
-| `summary_kpis`       | Summary   | `outputs/kpis.csv`                                   |
-| `summary_monthly`    | Summary   | `outputs/monthly.csv`                                |
-| `summary_loss_ratio` | Summary   | `outputs/loss_ratio.csv`                             |
-| `summary_network`    | Summary   | `outputs/network_summary.csv`                        |
-
-Full DW DDL: [`src/sql/ddl_dw.sql`](../src/sql/ddl_dw.sql)
-
----
-
-## 🧩 Design Principles (Why it's built this way)
-
-| Principle                        | What it means in practice                                                                                           |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **One job per stage**            | Each stage is independently runnable and testable — fix one without touching others                                 |
-| **Idempotent ingest**            | Re-running ingest always produces the same result — no duplicate data                                               |
-| **Config-driven schema mapping** | `config/kaggle.yaml` maps Kaggle column names → pipeline schema, so swapping datasets only requires a config change |
-| **Atomic DB writes**             | All 3 tables are written in one transaction — if anything fails, nothing is saved (no partial data)                 |
-| **Safe credentials**             | Passwords and API keys are never written to logs                                                                    |
-| **Rich outputs**                 | 5 separate CSVs so any downstream tool can consume just what it needs                                               |
-| **Columnar DW**                  | DuckDB warehouse enables fast analytical queries on the full dataset without a heavy OLAP stack                     |
+- **Full refresh.** `load.py` drops and recreates the `insurance` schema on every run, then inserts.
+  The drop and the inserts are separate transactions, so a failed insert leaves the tables empty.
+- **Non-atomic warehouse reload.** Each DuckDB table is reloaded with `DELETE` then `INSERT`, outside
+  one transaction.
+- **`age_band` depends on today's date**, so two runs on different days can differ.
+- **No schema-drift check.** Unmapped or missing source columns are dropped or defaulted silently.
+- **No end-to-end reconciliation gate.** Row counts per stage are shown on the diagnostics page but
+  do not stop the pipeline.
+- **No history.** `dim_member` is overwritten (no SCD type 2) and late-arriving claims are only
+  picked up by the next full refresh.
