@@ -40,18 +40,22 @@ Honest limits are listed in [architecture.md](architecture.md#known-limits).
 
 ## 4. Target state (not built yet)
 
-Everything in this section is the direction of travel, not current capability.
+Nothing in this section is built. Each item follows a public, widely used pattern, linked so the
+target is concrete rather than invented.
 
-- **Layered storage.** Raw files land unchanged (bronze), are conformed to the standard model
-  (silver), and are aggregated for reporting (gold), so any number can be traced back to its file.
-- **Incremental loads.** Upserts instead of full refresh, with a `load_audit` table recording what
-  each run added or changed. Rerunning the same file changes nothing.
-- **Data contracts.** Each client's expected columns, types and keys are declared and checked on
-  arrival, before anything loads.
-- **Reconciliation as a gate.** Counts and totals must match from source to PostgreSQL to DuckDB
-  before reports publish.
-- **Scale-ready.** The same stages runnable on PySpark when volumes need it.
-- **Strict CI gates.** Minimum coverage and lint gates that block, not warn.
+| Target | Public pattern it follows | What it would look like here |
+| ------ | ------------------------- | ---------------------------- |
+| Layered storage | [Medallion architecture](https://docs.databricks.com/aws/en/lakehouse/medallion): bronze, silver, gold | Keep each client file unchanged (bronze), conform it to the claims model (silver), build the star schema and KPIs from that (gold). Any report figure traces back to a file. |
+| One standard model, many sources | [OMOP Common Data Model ETL](https://book.ohdsi.org/ExtractTransformLoad.html): a written source-to-target spec per source, then automated quality checks | The client YAML becomes the source-to-target spec, reviewed like code, with a check report per client after every load. |
+| Data contracts | [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/home) | Each client declares expected columns, types and keys. A file that breaks it is rejected before load, with a clear message. |
+| History in dimensions | [Kimball type 2 slowly changing dimension](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/) | `dim_member` keeps a row per change with valid-from and valid-to dates, so a claim joins to the member as they were on the service date. |
+| Incremental loads | Upsert plus an audit table, the usual way to make reruns safe | Only new or changed rows load. A `load_audit` row records counts per run, and rerunning the same file changes nothing. |
+| Reconciliation gate | Source-to-target count and total checks, standard in batch data integration | Counts and paid totals must match from file to PostgreSQL to DuckDB before reports publish. |
+| Scale when needed | Same stages on PySpark with Delta tables | Only for a client whose volume outgrows pandas and DuckDB. |
+| Strict CI gates | Blocking lint and a coverage minimum | Warnings that today pass with `\|\| true` fail the build. |
+
+A realistic test bed for this is the [CMS synthetic Medicare claims files](https://www.cms.gov/Research-Statistics-Data-and-Systems/Downloadable-Public-Use-Files/SynPUFs):
+public, synthetic (no real patients), and in genuine claims layouts that differ from the Kaggle sets.
 
 ## 5. Roadmap
 
