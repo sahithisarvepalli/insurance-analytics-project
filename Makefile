@@ -1,4 +1,4 @@
-.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality security pre-commit airflow-up airflow-down airflow-logs
+.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality security pre-commit airflow-up airflow-down airflow-logs airflow-smoke
 
 help:
 	@echo "📊 Insurance Analytics - Production Grade Monorepo"
@@ -29,6 +29,7 @@ help:
 	@echo "  make airflow-up         - Start Airflow stack (webserver + scheduler)"
 	@echo "  make airflow-down   - Stop Airflow stack"
 	@echo "  make airflow-logs   - Tail Airflow scheduler logs"
+	@echo "  make airflow-smoke  - Check the DAG loads and one task runs (after airflow-up)"
 
 install:
 	@echo "📦 Installing dependencies..."
@@ -203,3 +204,6 @@ airflow-down:
 
 airflow-logs:
 	AIRFLOW_UID=$$(id -u) docker compose -f airflow/docker-compose-airflow.yml logs -f airflow-scheduler
+
+airflow-smoke:
+	bash .github/scripts/airflow_smoke_test.sh
