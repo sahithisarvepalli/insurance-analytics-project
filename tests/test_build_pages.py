@@ -23,6 +23,7 @@ from cryptography.exceptions import InvalidTag
 from src.build_pages import (
     QA_FILE,
     STATS_FILE,
+    RunInfo,
     build_diagnostics_html,
     build_index_html,
     build_site,
@@ -129,9 +130,7 @@ def test_build_site_publishes_only_html(tmp_path):
     build_site(
         str(tmp_path / "art"),
         str(pages),
-        repo="me/repo",
-        run_id="99",
-        run_number="7",
+        run=RunInfo(repo="me/repo", run_id="99", run_number="7"),
         passkey=_PASSKEY,
     )
 
@@ -254,3 +253,10 @@ def test_encrypt_uses_fresh_salt_each_time():
     b = encrypt_diagnostics("x", _PASSKEY)
     assert a["salt"] != b["salt"]
     assert a["data"] != b["data"]
+
+
+def test_run_info_from_env(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "me/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "5")
+    monkeypatch.setenv("GITHUB_RUN_NUMBER", "3")
+    assert RunInfo.from_env() == RunInfo(repo="me/repo", run_id="5", run_number="3")

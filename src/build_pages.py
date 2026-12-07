@@ -31,6 +31,7 @@ import os
 import pathlib
 import re
 import shutil
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 
@@ -77,6 +78,24 @@ QUALITY_CHECKS = (
     ("null_provider_pk", "No NULL keys in dim_provider", "zero"),
     ("null_date_pk", "No NULL keys in dim_date", "zero"),
 )
+
+
+@dataclass(frozen=True)
+class RunInfo:
+    """Which GitHub Actions run built the site (used for links)."""
+
+    repo: str = ""
+    run_id: str = ""
+    run_number: str = "?"
+
+    @classmethod
+    def from_env(cls) -> RunInfo:
+        return cls(
+            repo=os.getenv("GITHUB_REPOSITORY", ""),
+            run_id=os.getenv("GITHUB_RUN_ID", ""),
+            run_number=os.getenv("GITHUB_RUN_NUMBER", "?"),
+        )
+
 
 # Data older than this many hours gets a warning banner on the hub page.
 STALE_AFTER_HOURS = 48
@@ -527,10 +546,10 @@ def decrypt_diagnostics(blob: dict, passkey: str) -> str:
     return plain.decode("utf-8")
 
 
-def build_diagnostics_html(
-    clients: list[dict], repo: str = "", run_id: str = "", run_number: str = "?"
-) -> str:
+def build_diagnostics_html(clients: list[dict], run: RunInfo | None = None) -> str:
     """The service-only view: how this run was built and checked."""
+    run = run or RunInfo()
+    repo, run_id, run_number = run.repo, run.run_id, run.run_number
     run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if repo and run_id else "#"
     repo_url = f"https://github.com/{repo}" if repo else "#"
     details = (
@@ -625,9 +644,7 @@ def _service_login(blob: dict | None) -> tuple[str, str]:
 
 def build_index_html(
     clients: list[dict],
-    repo: str = "",
-    run_id: str = "",
-    run_number: str = "?",
+    run: RunInfo | None = None,
     generated_at: str | None = None,
     passkey: str | None = None,
 ) -> str:
@@ -643,11 +660,7 @@ def build_index_html(
         if clients
         else "<p><em>No client results in this run.</em></p>"
     )
-    blob = (
-        encrypt_diagnostics(build_diagnostics_html(clients, repo, run_id, run_number), passkey)
-        if passkey
-        else None
-    )
+    blob = encrypt_diagnostics(build_diagnostics_html(clients, run), passkey) if passkey else None
     svc_button, svc_body = _service_login(blob)
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -690,9 +703,7 @@ def build_index_html(
 def build_site(
     artifacts_dir: str,
     pages_dir: str,
-    repo: str = "",
-    run_id: str = "",
-    run_number: str = "?",
+    run: RunInfo | None = None,
     passkey: str | None = None,
 ) -> list[dict]:
     """Write index.html and copy each client's dashboard into *pages_dir*."""
@@ -704,9 +715,7 @@ def build_site(
             dest = out / client["client"]
             dest.mkdir(parents=True, exist_ok=True)
             shutil.copy(client["dashboard_path"], dest / "dashboard.html")
-    html = build_index_html(
-        clients, repo=repo, run_id=run_id, run_number=run_number, passkey=passkey
-    )
+    html = build_index_html(clients, run=run, passkey=passkey)
     (out / "index.html").write_text(html, encoding="utf-8")
     logger.info("Pages site written → %s (%d client(s))", out, len(clients))
     return clients
@@ -768,9 +777,7 @@ def main(argv: list[str] | None = None) -> None:
         build_site(
             safe_dir(args.artifacts_dir),
             safe_dir(args.pages_dir),
-            repo=os.getenv("GITHUB_REPOSITORY", ""),
-            run_id=os.getenv("GITHUB_RUN_ID", ""),
-            run_number=os.getenv("GITHUB_RUN_NUMBER", "?"),
+            run=RunInfo.from_env(),
             passkey=_passkey_from_env(),
         )
 
