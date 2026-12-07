@@ -7,27 +7,22 @@ This directory contains interactive Jupyter notebooks for data exploration, anal
 ### Option 1: Using Make (Recommended)
 
 ```bash
-# Start JupyterLab (recommended - better interface)
+# Start JupyterLab (installs it on first use)
 make run-jupyterlab
-
-# OR start Jupyter Notebook (classic interface)
-make run-jupyter
 ```
 
 ### Option 2: Using Command Line
 
 ```bash
 # Start JupyterLab
+pip install -r requirements-notebooks.txt
 jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root
-
-# OR start Jupyter Notebook
-jupyter notebook --ip=0.0.0.0 --port=8889 --no-browser --allow-root
 ```
 
 ## Access Notebooks
 
 - **JupyterLab**: http://localhost:8888
-- **Jupyter Notebook**: http://localhost:8889
+- **VS Code**: open any `.ipynb` file and pick the Python 3.11 kernel (no server needed)
 
 ## Notebook Organization
 
@@ -47,7 +42,7 @@ The notebooks automatically use the project's Python environment with all depend
 
 - **pandas, numpy**: Data manipulation
 - **scikit-learn**: ML algorithms
-- **matplotlib, seaborn, plotly**: Visualization
+- **plotly**: Visualization
 - **SQLAlchemy**: Database access
 - **All packages in requirements.txt**
 

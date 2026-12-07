@@ -38,7 +38,7 @@ kaggle_ingest → [transform, model] → dw_load → report (Excel + HTML dashbo
 
 Open this repository in VS Code and choose **Reopen in Container**. The dev container automatically:
 
-- Installs all Python dependencies (`requirements.txt` + the package itself)
+- Installs the Python dependencies into the image at build time (cached between rebuilds)
 - Starts a PostgreSQL 15 service (`db:5432`) and waits for it to be healthy
 - Sets `DATABASE_URL` and `PYTHONPATH` environment variables
 - Initialises the database schema and pre-commit hooks
@@ -65,7 +65,7 @@ python -m src.report --out outputs/insurance_summary.xlsx
 Only needed if you are not using the dev container:
 
 ```bash
-pip install -r requirements.txt && pip install -e .
+pip install -e .[dev,dashboard]
 
 # Start PostgreSQL separately, then export the connection URL
 export DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/insurdb
@@ -80,14 +80,17 @@ make kaggle-load
 
 #### Notebook / visualisation work
 
-Jupyter and visualisation libraries (`matplotlib`, `seaborn`, `plotly`) are intentionally
-**not** part of `requirements.txt`. They are not used by the core pipeline and keeping
-them out of the main file keeps Docker image builds and CI runner installs significantly
-faster. Install them on demand:
+Dependencies are split so each install only pulls what it needs.
+`pyproject.toml` reads these files, so `pip install -e .[...]` and `pip install -r` match:
 
-```bash
-pip install -r requirements-notebooks.txt
-```
+| File                         | Extra         | What it is for                                    |
+| ---------------------------- | ------------- | ------------------------------------------------- |
+| `requirements.txt`           | (core)        | The pipeline in `src/`                            |
+| `requirements-dev.txt`       | `[dev]`       | pytest, linters, pre-commit, notebook kernel      |
+| `requirements-dashboard.txt` | `[dashboard]` | plotly, for the HTML dashboard                    |
+| `requirements-notebooks.txt` | `[notebooks]` | JupyterLab browser UI (`make run-jupyterlab`)     |
+
+Notebooks run inside VS Code with the kernel from `requirements-dev.txt`.
 
 Full setup guide: [docs/setup.md](docs/setup.md)
 
@@ -119,7 +122,7 @@ a recommended migration roadmap.
 | `make lint`           | ruff check + pylint                      |
 | `make format`         | ruff format + ruff check --fix           |
 | `make check-types`    | mypy                                     |
-| `make quality`        | bandit + radon + xenon                   |
+| `make quality`        | bandit + radon                           |
 | `make check`          | All of the above                         |
 | `make run-jupyterlab` | JupyterLab on :8888                      |
 | `make kaggle-load`    | Download Kaggle dataset and load into DB |

@@ -1,10 +1,8 @@
 # ============================================
-# Dashboard Visualization Dependencies
+# Dashboard dependencies
 # ============================================
-# Used exclusively by src/generate_html_report.py and the
-# report-dashboard CI step in client-analytics.yml.
-#
-# NOT part of the core pipeline — install on demand:
+# Used only by src/generate_html_report.py (make dashboard) and the
+# dashboard step in client-analytics.yml.
 #   pip install -r requirements-dashboard.txt
 # ============================================
 

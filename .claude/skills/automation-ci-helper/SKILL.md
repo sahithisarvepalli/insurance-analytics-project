@@ -80,9 +80,9 @@ Run `make help` to see all targets. Most-used ones:
 make install        # pip install all dependencies
 make test           # pytest with coverage
 make lint           # flake8 + ruff + pylint
-make format         # black + isort + ruff format + docformatter
+make format         # ruff format + ruff check --fix
 make check-types    # mypy --strict
-make quality        # bandit + radon + xenon + cohesion + vulture
+make quality        # bandit + radon
 make check          # lint + check-types + test + quality (full gate)
 
 make db-init        # apply src/sql/ddl_create_tables.sql
@@ -142,18 +142,6 @@ First-time setup:
 pip install pre-commit
 pre-commit install   # installs the git hook
 ```
-
-## Quality gate script (`scripts/check_quality.sh`)
-
-A shell script that aggregates multiple quality checks in one pass:
-
-```bash
-make quality-check
-# or directly:
-./scripts/check_quality.sh
-```
-
-Run this locally before opening a pull request to catch issues that CI will also catch.
 
 ## Adding a new CI step
 

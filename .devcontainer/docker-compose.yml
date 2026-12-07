@@ -3,8 +3,9 @@ name: insurance-analytics
 services:
   app:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # Repo root, so the Dockerfile can copy the requirements files.
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
     volumes:
       # Bind-mount the repo folder (the parent of .devcontainer) into the container.
       - ..:/workspaces/insurance-analytics-project:cached
