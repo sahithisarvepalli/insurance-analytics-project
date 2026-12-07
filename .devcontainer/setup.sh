@@ -28,7 +28,12 @@ git config --global --add safe.directory /workspaces/insurance-analytics-project
 
 # Step 2: Install Python dependencies
 echo "📦 Installing Python dependencies..."
-pip install --upgrade pip setuptools wheel >/dev/null
+# Remove metadata left by an earlier editable install in this folder, so pip
+# does not report the project as installed with missing dependencies.
+rm -rf ./*.egg-info
+# wheel is not upgraded: wheel 0.46+ needs packaging>=24, but safety 2.x
+# (used by `make security`) pins packaging<22.
+pip install --upgrade pip setuptools >/dev/null
 pip install -r requirements.txt
 pip install -e .[dev]
 

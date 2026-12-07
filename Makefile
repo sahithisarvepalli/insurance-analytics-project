@@ -36,7 +36,7 @@ help:
 
 install:
 	@echo "📦 Installing dependencies..."
-	pip install --upgrade pip setuptools wheel
+	pip install --upgrade pip setuptools
 	pip install -r requirements.txt
 	pip install -e .[dev]
 	@echo "✅ Dependencies installed"
