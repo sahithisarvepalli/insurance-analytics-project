@@ -6,7 +6,8 @@ services:
       context: .
       dockerfile: Dockerfile
     volumes:
-      - workspace-data:/workspaces:cached
+      # Bind-mount the repo folder (the parent of .devcontainer) into the container.
+      - ..:/workspaces/insurance-analytics-project:cached
     command: sleep infinity
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/insurdb
@@ -36,7 +37,6 @@ services:
       - insurance-network
 
 volumes:
-  workspace-data:
   postgres-data:
 
 networks:
