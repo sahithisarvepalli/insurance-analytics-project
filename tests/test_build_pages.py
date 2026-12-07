@@ -7,6 +7,7 @@ Tests verify that:
 - build_site copies only dashboards and writes an index with every client.
 - The claim-count comparison says when counts match and when they differ.
 - Client names are HTML-escaped.
+- The client tab shows headline figures; stage details sit on the pipeline tab.
 - Command-line folders must stay inside the project folder.
 """
 
@@ -128,7 +129,7 @@ def test_build_site_publishes_only_html(tmp_path):
     index = (pages / "index.html").read_text()
     assert 'href="client_a/dashboard.html"' in index
     assert "https://github.com/me/repo/actions/runs/99" in index
-    assert "workflow run #7" in index
+    assert "Workflow run #7" in index
     assert "10 of 10 passed" in index
 
 
@@ -180,3 +181,35 @@ def test_main_site_builds_inside_project(tmp_path, monkeypatch):
     (tmp_path / "_artifacts").mkdir()
     main(["site", "--artifacts-dir", "_artifacts", "--pages-dir", "pages"])
     assert (tmp_path / "pages" / "index.html").exists()
+
+
+def test_client_tab_shows_figures_and_hides_details_behind_tab():
+    client = {
+        "client": "client_a",
+        "client_name": "Acme",
+        "postgres": {"claim": 20},
+        "transform": {"claims_in_kpis": 20, "paid_total": 150.5},
+        "quality": {"checks": _GOOD_CHECKS},
+        "dashboard_path": "x",
+    }
+    html = build_index_html([client])
+    reports, pipeline = html.split('id="panel-pipeline"')
+
+    assert "$150.50" in reports
+    assert "$7.53" in reports  # 150.5 / 20
+    assert "All 10 data checks passed" in reports
+    assert 'href="client_a/dashboard.html"' in reports
+    assert "fact_claims" not in reports
+    assert "Postgres" not in reports
+
+    assert "fact_claims" in pipeline
+    assert "counts match" in pipeline
+
+
+def test_client_tab_flags_failed_checks():
+    client = {
+        "client": "client_a",
+        "client_name": "Acme",
+        "quality": {"checks": dict(_GOOD_CHECKS, missing_member_refs=2)},
+    }
+    assert "figures are under review" in build_index_html([client])

@@ -156,6 +156,14 @@ def collect_stats(output_dir: str, client: str, client_name: str, engine=None) -
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def _readable_time(iso: str) -> str:
+    """'2026-12-07T12:00:00Z' -> '07 Dec 2026, 12:00 UTC'. Falls back to the input."""
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).strftime("%d %b %Y, %H:%M UTC")
+    except ValueError:
+        return iso
+
+
 def _utc_now() -> str:
     return datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -213,6 +221,10 @@ def _fmt(value) -> str:
     if isinstance(value, int):
         return f"{value:,}"
     return escape(str(value))
+
+
+def _money(value: float | None) -> str:
+    return f"${value:,.2f}" if value is not None else "–"
 
 
 def _status_icon(passed: bool | None) -> str:
@@ -290,7 +302,43 @@ def _count_compare(client: dict) -> str:
     )
 
 
-def _client_section(client: dict) -> str:
+def _client_summary(client: dict) -> str:
+    """Client-facing card: headline figures, one data-check line, dashboard link."""
+    cid = escape(client["client"])
+    name = escape(client["client_name"])
+    tr = client.get("transform", {})
+    claims = tr.get("claims_in_kpis")
+    paid = tr.get("paid_total")
+    avg = paid / claims if claims and paid is not None else None
+
+    checks = check_results(client.get("quality", {}))
+    ran = [ok for _, _, ok in checks if ok is not None]
+    if not ran:
+        status = '<span class="na">Data checks not available for this run</span>'
+    elif all(ran):
+        status = f'<span class="ok">✓ All {len(ran)} data checks passed</span>'
+    else:
+        status = '<span class="bad">Some data checks failed; figures are under review</span>'
+
+    dashboard_link = (
+        f'<a class="button" href="{cid}/dashboard.html">Open dashboard →</a>'
+        if client.get("dashboard_path")
+        else "<em>Dashboard not available in this run.</em>"
+    )
+    return f"""
+    <section class="card" id="{cid}">
+      <div class="card-head"><h3>{name}</h3>{dashboard_link}</div>
+      <div class="kpis">
+        <div><span>Claims</span><strong>{_fmt(claims)}</strong></div>
+        <div><span>Total paid</span><strong>{_money(paid)}</strong></div>
+        <div><span>Average paid per claim</span><strong>{_money(avg)}</strong></div>
+      </div>
+      <p class="status">{status}</p>
+    </section>"""
+
+
+def _client_details(client: dict) -> str:
+    """Pipeline details for one client: stage counts and quality checks."""
     cid = escape(client["client"])
     name = escape(client["client_name"])
     checks = check_results(client.get("quality", {}))
@@ -300,16 +348,10 @@ def _client_section(client: dict) -> str:
         f"<tr><td>{escape(label)}</td><td>{_fmt(value)}</td><td>{_status_icon(ok)}</td></tr>"
         for label, value, ok in checks
     )
-    dashboard_link = (
-        f'<a class="button" href="{cid}/dashboard.html">Open {name} dashboard →</a>'
-        if client.get("dashboard_path")
-        else "<em>No dashboard in this run.</em>"
-    )
     return f"""
-    <section class="card" id="{cid}">
+    <section class="card" id="details-{cid}">
       <div class="card-head">
         <h3>{name} <small>({cid})</small></h3>
-        {dashboard_link}
       </div>
       <table class="stages">
         <thead><tr><th>Stage</th><th>What it does</th><th>This run</th></tr></thead>
@@ -395,6 +437,14 @@ header a{color:#BBDEFB}
 .banner{background:#FFF3E0;color:#E65100;padding:10px 32px;font-size:.9rem;display:none}
 .banner.show{display:block}
 main{padding:24px 32px;max-width:1000px}
+.tabs{display:flex;gap:4px;padding:0 32px;background:#fff;border-bottom:1px solid #E0E0E0}
+.tabs a{padding:12px 16px;text-decoration:none;color:#555;border-bottom:3px solid transparent}
+.tabs a[aria-selected="true"]{color:#1565C0;border-bottom-color:#1565C0;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kpis div{background:#F5F7FA;border-radius:6px;padding:12px 14px}
+.kpis span{display:block;font-size:.8rem;color:#666}
+.kpis strong{font-size:1.4rem;color:#0D47A1}
+.status{margin-top:12px;font-size:.9rem}
 h2{font-size:1rem;color:#555;margin:32px 0 12px;text-transform:uppercase;letter-spacing:.05em}
 .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.85rem}
 .flow span{background:#fff;border:1px solid #BBDEFB;border-radius:6px;padding:6px 10px}
@@ -441,58 +491,78 @@ def build_index_html(
     generated_at = generated_at or _utc_now()
     run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if repo and run_id else "#"
     repo_url = f"https://github.com/{repo}" if repo else "#"
-    sections = (
-        "\n".join(_client_section(c) for c in clients)
-        if clients
-        else "<p><em>No client results in this run.</em></p>"
-    )
+    if clients:
+        summaries = "\n".join(_client_summary(c) for c in clients)
+        details = "\n".join(_client_details(c) for c in clients)
+    else:
+        summaries = details = "<p><em>No client results in this run.</em></p>"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Insurance Analytics Pipeline — Run Results</title>
+  <title>Insurance Analytics — Client Reports</title>
   <style>{_CSS}</style>
 </head>
 <body>
   <header>
-    <h1>Insurance Claims Data Pipeline</h1>
-    <p>Data as of <strong><time id="asof" datetime="{escape(generated_at)}">
-      {escape(generated_at)}</time></strong> ·
-      <a href="{escape(run_url)}">workflow run #{escape(str(run_number))}</a> ·
-      <a href="{escape(repo_url)}">source code</a></p>
+    <h1>Insurance Analytics — Client Reports</h1>
+    <p>Figures as of <strong><time id="asof" datetime="{escape(generated_at)}">
+      {escape(_readable_time(generated_at))}</time></strong></p>
   </header>
-  <div class="banner" id="stale">This data is more than {STALE_AFTER_HOURS} hours old.
-    The daily run may have stopped; check the Actions tab.</div>
+  <div class="banner" id="stale">These figures are more than {STALE_AFTER_HOURS} hours old.
+    A refresh is pending.</div>
+  <nav class="tabs" role="tablist">
+    <a href="#reports" id="tab-reports" role="tab">Client reports</a>
+    <a href="#pipeline" id="tab-pipeline" role="tab">Pipeline details</a>
+  </nav>
   <main>
-    <h2>Pipeline</h2>
-    <div class="flow">
-      <span>Client files + YAML mapping</span><b>→</b>
-      <span>Postgres (staging)</span><b>→</b>
-      <span>pandas transform</span><b>→</b>
-      <span>Model</span><b>→</b>
-      <span>DuckDB star schema + checks</span><b>→</b>
-      <span>Excel + dashboard</span>
+    <div class="panel" id="panel-reports" role="tabpanel">
+      {summaries}
     </div>
 
-    <h2>This run, by client</h2>
-    {sections}
+    <div class="panel" id="panel-pipeline" role="tabpanel">
+      <p class="muted">Technical view for the data team: how this run was built and
+        checked. <a href="{escape(run_url)}">Workflow run #{escape(str(run_number))}</a> ·
+        <a href="{escape(repo_url)}">source code</a></p>
 
-    <h2>Warehouse model</h2>
-    {_STAR_SCHEMA}
+      <h2>Pipeline</h2>
+      <div class="flow">
+        <span>Client files + YAML mapping</span><b>→</b>
+        <span>Postgres (staging)</span><b>→</b>
+        <span>pandas transform</span><b>→</b>
+        <span>Model</span><b>→</b>
+        <span>DuckDB star schema + checks</span><b>→</b>
+        <span>Excel + dashboard</span>
+      </div>
 
-    <h2>How it runs and is tested</h2>
-    {_how_it_runs(repo)}
+      <h2>This run, by client</h2>
+      {details}
+
+      <h2>Warehouse model</h2>
+      {_STAR_SCHEMA}
+
+      <h2>How it runs and is tested</h2>
+      {_how_it_runs(repo)}
+    </div>
   </main>
-  <footer>Built by <code>src/build_pages.py</code> in the
-    <a href="{escape(repo_url)}">insurance-analytics-project</a> repository.
-    Sample data is public Kaggle data mapped to two example clients.</footer>
+  <footer>Sample data is public Kaggle data mapped to two example clients.</footer>
   <script>
     (function () {{
       var t = Date.parse(document.getElementById("asof").getAttribute("datetime"));
       if (!isNaN(t) && Date.now() - t > {STALE_AFTER_HOURS} * 3600 * 1000) {{
         document.getElementById("stale").className = "banner show";
       }}
+      function show() {{
+        var tab = location.hash === "#pipeline" ? "pipeline" : "reports";
+        ["reports", "pipeline"].forEach(function (name) {{
+          var on = name === tab;
+          document.getElementById("panel-" + name).hidden = !on;
+          document.getElementById("tab-" + name).setAttribute("aria-selected", on);
+        }});
+      }}
+      window.addEventListener("hashchange", show);
+      show();
     }})();
   </script>
 </body>

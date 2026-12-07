@@ -44,16 +44,24 @@ client-analytics.yml
 
 ### What the hub page shows
 
-`index.html` is built by `src/build_pages.py` (tested in `tests/test_build_pages.py`):
+`index.html` is built by `src/build_pages.py` (tested in `tests/test_build_pages.py`).
+It has two tabs.
 
-- **Data as of** date and workflow run link. A warning banner appears if the
-  data is more than 48 hours old.
-- **Per client, per stage row counts**: Postgres rows, transform outputs, model
+**Client reports** (default, what a client sees):
+
+- Figures-as-of date. A banner appears if the figures are more than 48 hours old.
+- Per client: claims, total paid, average paid per claim, one line saying whether
+  the data checks passed, and a link to the client's dashboard.
+
+**Pipeline details** (`#pipeline`, for the data team):
+
+- Workflow run link and source code link.
+- Per client, per stage row counts: Postgres rows, transform outputs, model
   score, DuckDB fact and dimension rows.
-- **Claim counts side by side** (Postgres → transform → DuckDB). This is a visible
+- Claim counts side by side (Postgres → transform → DuckDB). This is a visible
   comparison only; it does not stop the pipeline yet.
-- **Warehouse quality checks** from `dw_quality.json` (`run_quality_checks`).
-- **Star schema** diagram and **how it runs** (CI gates, Airflow smoke test).
+- Warehouse quality checks from `dw_quality.json` (`run_quality_checks`).
+- Star schema diagram and how it runs (CI gates, Airflow smoke test).
 
 Only `.html` files are published. CSVs, `.xlsx`, `.duckdb` and the JSON stats stay
 in the private workflow artifacts.
