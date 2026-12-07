@@ -1,224 +1,64 @@
-# 🚀 Setup Guide
+# Setup
 
-> **Concept:** This project needs **Python**, **PostgreSQL** (for storing data), and **Kaggle credentials** (for downloading the dataset). You can run it locally or inside a Docker dev container.
+You need Docker, VS Code with the Dev Containers extension, and a Kaggle API token.
 
----
+## Dev container (recommended)
 
-## ✅ What You Need
+1. On Windows, clone into the WSL filesystem (`~/projects/...`), not `/mnt/c/...`. Or use
+   **Dev Containers: Clone Repository in Container Volume** and skip the clone.
+2. Open the folder and choose **Reopen in Container**. The first build takes a few minutes.
+3. Set `KAGGLE_USERNAME` and `KAGGLE_KEY` (or put `kaggle.json` in `~/.kaggle/`).
+4. Run `make kaggle-load`, then `make pipeline-local`.
 
-| Tool           | Version | Why                                                        |
-| -------------- | ------- | ---------------------------------------------------------- |
-| Python         | 3.11+   | Runs all pipeline code                                     |
-| PostgreSQL     | 15+     | Stores claims data                                         |
-| Docker         | any     | Easiest way to run PostgreSQL (or the whole dev container) |
-| Kaggle account | —       | Download the insurance dataset                             |
+The container gives you Python 3.11 with all dependencies baked into the image, PostgreSQL 15 as
+the `db` service, pre-commit hooks and the schema. Inside the container the database host is `db`,
+not `localhost`: `DATABASE_URL=postgresql://postgres:postgres@db:5432/insurdb`.
 
----
-
-## 🅰️ Option A — Dev Container (Recommended)
-
-> **Best for:** Teams, beginners, zero-config setup. Everything runs automatically inside Docker.
-
-**Prerequisites:** VS Code + [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) + Docker Desktop
-
-### A1 — Clone repository into a container volume (recommended for Docker Desktop / WSL2)
-
-This workflow stores the code inside a Docker-managed volume rather than a host bind-mount.
-It avoids Windows-path / WSL bind-mount instability and works reliably when Docker Desktop is running.
-
-```
-Step 1 → Open VS Code
-Step 2 → Ctrl+Shift+P → "Dev Containers: Clone Repository in Container Volume…"
-Step 3 → Enter:  https://github.com/sahithisarvepalli/insurance-analytics-project
-Step 4 → VS Code clones the repo into a Docker volume and builds the container (~3–5 min ☕)
-Step 5 → You're in! Run:  make help
-```
-
-### A2 — Reopen existing local clone in container (bind-mount workflow)
-
-```
-Step 1 → Clone the repo to your WSL2 filesystem (e.g. ~/projects/)
-             git clone https://github.com/sahithisarvepalli/insurance-analytics-project \
-               ~/projects/insurance-analytics-project
-Step 2 → Open the folder in VS Code
-Step 3 → VS Code prompts "Reopen in Container" → click it
-             (or Ctrl+Shift+P → "Dev Containers: Reopen in Container")
-Step 4 → Wait ~3–5 min for first build ☕
-Step 5 → You're in! Run:  make help
-```
-
-> **💡 WSL2 + Docker Desktop users:** Always store the repository inside the WSL2 filesystem
-> (e.g. `~/projects/insurance-analytics-project`), **not** on the Windows drive (`/mnt/c/...`).
-> Bind-mounting Windows paths through Docker Desktop causes path-resolution conflicts.
-> Docker Desktop can remain running — it is required for Sonar MCP and Airflow.
-
-**The container auto-configures:**
-
-- ✅ Python 3.11 + all dependencies
-- ✅ PostgreSQL 15 running at `db:5432`
-- ✅ Schema created and seeded
-- ✅ Jupyter kernel + VS Code extensions
-
-> **If DB init fails on first build:** The container will still open successfully. Run
-> `make setup` once inside the container to initialize the database and load sample data.
-
----
-
-## 🅱️ Option B — Local Setup
-
-> **Best for:** Running outside Docker, CI environments, or if you prefer manual control.
+## Without the dev container
 
 ```bash
-# 1. Clone
-git clone <repo-url>
-cd insurance-analytics-project
+python -m venv .venv && source .venv/bin/activate
+pip install -e .[dev,dashboard]
 
-# 2. Virtual environment
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+docker run -d --name insurdb -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=insurdb -p 5432:5432 postgres:15
+cp .env.example .env    # sets DATABASE_URL for localhost
 
-# 3. Install dependencies
-pip install -r requirements.txt
-pip install -e .                   # installs src/ as a package
-
-# 4. Start PostgreSQL (via Docker)
-docker run --name insurdb \
-  -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=insurdb \
-  -p 5432:5432 -d postgres:15
-
-# 5. Set environment variables  (or copy .env.example → .env)
-export DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/insurdb
-export KAGGLE_USERNAME=your_kaggle_username
-export KAGGLE_KEY=your_kaggle_api_key
-
-# 6. Init schema + load data
-make db-init
-make kaggle-load
-
-# 7. Run the pipeline and open the dashboard
-make pipeline-local
-# Dashboard written to outputs/dashboard.html — open it in a browser
-open outputs/dashboard.html        # macOS
-# xdg-open outputs/dashboard.html  # Linux
+make db-init && make kaggle-load && make pipeline-local
 ```
 
----
+If `DATABASE_URL` is not set, the code builds it from `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS` and
+`DB_NAME` (defaults: `localhost`, `5432`, `postgres`, `postgres`, `insurdb`).
 
-## 🔑 Environment Variables
+## Dependencies
 
-Copy `.env.example` → `.env` for local dev (never commit `.env`).
+`pyproject.toml` reads the requirement files, so `pip install -e .[extra]` and `pip install -r` match.
 
-| Variable          | Default     | Description                                      |
-| ----------------- | ----------- | ------------------------------------------------ |
-| `DB_HOST`         | `localhost` | Postgres host                                    |
-| `DB_PORT`         | `5432`      | Postgres port                                    |
-| `DB_USER`         | `postgres`  | Postgres user                                    |
-| `DB_PASS`         | `postgres`  | Postgres password                                |
-| `DB_NAME`         | `insurdb`   | Database name                                    |
-| `KAGGLE_USERNAME` | —           | Your Kaggle username                             |
-| `KAGGLE_KEY`      | —           | Kaggle API key (from kaggle.com → Account → API) |
+| File                         | Extra         | For                                       |
+| ---------------------------- | ------------- | ----------------------------------------- |
+| `requirements.txt`           | core          | The pipeline in `src/`                    |
+| `requirements-dev.txt`       | `[dev]`       | pytest, linters, pre-commit, Jupyter kernel |
+| `requirements-dashboard.txt` | `[dashboard]` | plotly for the HTML dashboard             |
+| `requirements-notebooks.txt` | `[notebooks]` | JupyterLab (`make run-jupyterlab`)        |
 
----
-
-## 🧪 Running Tests
+## Tests
 
 ```bash
-make test                           # all tests with coverage
-pytest tests/ -v -m integration    # integration tests (requires live DB)
+make test                         # all tests with coverage, needs PostgreSQL
+pytest tests/integration -v       # warehouse tests only
 ```
 
----
+## Troubleshooting
 
-## 🔧 Troubleshooting
+| Symptom | Fix |
+| ------- | --- |
+| Container start fails with "unexpected end of parent stream" | Host `~/.gitconfig` is a directory. `.devcontainer/pre-init.sh` replaces it with a file before each start; if it still fails, run `rm -rf ~/.gitconfig && touch ~/.gitconfig` on the host and rebuild. |
+| Rebuild fails with exit code 1 on WSL | Repo is on `/mnt/c`, or WSL integration is off in Docker Desktop (Settings → Resources → WSL Integration). Move the repo or use a container volume, then **Clean Up Dev Containers** and rebuild. |
+| "DB initialization failed" on first build | PostgreSQL was not ready yet. Run `make setup` once inside the container. |
+| Every file shows as changed in git | Line endings or file modes. Run `git config core.autocrlf input` and `git config core.fileMode false`. |
+| Connection refused | Check `echo $DATABASE_URL` and `pg_isready -h db` (or `-h localhost` outside the container). |
+| Dashboard is empty | Run `make pipeline-local`; it reads the CSVs in `outputs/`. |
+| Port 8888 or 8080 in use | `jupyter lab --port=8890`, or change the host port in `airflow/docker-compose-airflow.yml`. |
+| Disk full from old images | `docker system prune --volumes` on the host. |
 
-<details>
-<summary>❌ Dev container fails with "unexpected end of parent stream" or `.gitconfig` errors</summary>
-
-This happens when the host `~/.gitconfig` is a **directory** instead of a file.
-VS Code Dev Containers tries to copy it into the container as a file, which fails.
-
-**Automatic fix:** The `initializeCommand` in `devcontainer.json` now repairs this automatically
-before each container start.
-
-**Manual fix (if still needed):** From a WSL or Linux terminal on the host:
-```bash
-# Check whether the path is a directory
-ls -ld ~/.gitconfig
-
-# If it is, replace it with an empty file
-rm -rf ~/.gitconfig && touch ~/.gitconfig
-```
-
-Then rebuild the container (`Dev Containers: Rebuild and Reopen in Container`).
-
-</details>
-
-<details>
-<summary>❌ Dev container rebuild fails with Exit code 1 (Docker Desktop running)</summary>
-
-Prefer the **Clone in Container Volume** workflow (Option A1 above) — the workspace lives
-inside a Docker-managed volume so there are no Windows/WSL bind-mount conflicts.
-
-If you need the bind-mount workflow (Option A2):
-- Store the repo inside the WSL2 filesystem (`~/projects/...`), **not** `/mnt/c/...`
-- Ensure **Docker Desktop → Settings → Resources → WSL Integration** has your Ubuntu distro enabled
-- Clean rebuild: `Dev Containers: Clean Up Dev Containers`, then `Dev Containers: Rebuild and Reopen in Container`
-
-</details>
-
-<details>
-<summary>❌ DB connection refused</summary>
-
-```bash
-pg_isready -h localhost -p 5432    # Is PostgreSQL running?
-echo $DATABASE_URL                 # Is the env var set?
-```
-
-</details>
-
-<details>
-<summary>❌ Dashboard is empty or shows "No data available"</summary>
-
-The dashboard reads from the CSV files in `outputs/`. Run the pipeline first:
-
-```bash
-make pipeline-local    # runs transform → model → DW → dashboard
-```
-
-</details>
-
-<details>
-<summary>❌ plotly not found when generating dashboard</summary>
-
-```bash
-pip install -r requirements-dashboard.txt
-```
-
-</details>
-
-<details>
-<summary>❌ Jupyter kernel not found</summary>
-
-```bash
-python -m ipykernel install --user --name=insurance --display-name="Insurance Analytics"
-```
-
-</details>
-
-<details>
-<summary>❌ Duplicate data after re-running load</summary>
-
-The loader uses `TRUNCATE … RESTART IDENTITY CASCADE` before each insert — re-running is safe.
-For a full clean slate: `make db-reset`
-
-</details>
-
-<details>
-<summary>❌ Port 8888 already in use</summary>
-
-```bash
-jupyter lab --port=8890
-```
-
-</details>
+The SonarQube MCP server in `.vscode/mcp.json` runs through `docker run`, so Docker must be
+reachable from where VS Code runs it. It asks for a SonarQube Cloud user token on first start.
