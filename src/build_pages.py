@@ -872,7 +872,7 @@ def main(argv: list[str] | None = None) -> None:
             fingerprint=fingerprint,
         )
         if args.fingerprint_file:
-            pathlib.Path(safe_path(args.fingerprint_file)).write_text(fingerprint + "\n")
+            pathlib.Path(safe_path(args.fingerprint_file)).write_text(fingerprint + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
