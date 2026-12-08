@@ -17,7 +17,9 @@ analytics (matrix per client)
   load → transform → model → dw_load → report → generate_html_report
   build_pages.py stats → pipeline_stats.json → upload artifact
 publish-dashboard (scheduled run on main)
-  download all client artifacts → build_pages.py site → deploy to Pages
+  download all client artifacts → build_pages.py site → upload Pages artifact
+deploy-pages
+  deploy the uploaded artifact to Pages (separate job, so it can be re-run alone)
 ```
 
 Only `.html` files are published. CSVs, workbooks, DuckDB files and the stats JSON stay in the

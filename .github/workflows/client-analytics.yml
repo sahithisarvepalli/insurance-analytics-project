@@ -292,7 +292,7 @@ jobs:
           lines.append(f"\n> 📎 **Interactive dashboard**: download the `report-{client}-run*` "
                        f"artifact and open `dashboard.html` in your browser.\n")
           lines.append(f"> 🌐 **GitHub Pages**: see the live dashboard after the "
-                       f"`publish-dashboard` job completes.\n")
+                       f"`deploy-pages` job completes.\n")
 
           with open(summary, "a", encoding="utf-8") as fh:
               fh.write("\n".join(lines))
@@ -314,7 +314,7 @@ jobs:
   # Once enabled, the dashboard will be published at:
   #   https://<owner>.github.io/<repo>/
   publish-dashboard:
-    name: Publish Dashboard to GitHub Pages
+    name: Build Pages site
     needs: [set-matrix, analytics]
     # Only publish when analytics succeeded, not called from CI (seed data),
     # and running on main. Callers that want Pages deployed must pass
@@ -323,11 +323,8 @@ jobs:
     if: ${{ needs.analytics.result == 'success' && !inputs.called-by-ci && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      contents: read
+      pages: read # configure-pages reads the site settings
 
     steps:
       - uses: actions/checkout@v4
@@ -367,10 +364,28 @@ jobs:
           done
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: pages-public
 
+  # ── Deploy the built site ───────────────────────────────────────────────────
+  # Kept in its own job, as GitHub's Pages examples do. When upload and deploy
+  # ran as back-to-back steps, deploy-pages asked for the artifact list about
+  # half a second after the upload finished and the new "github-pages"
+  # artifact was not listed yet (run 89, 2026-12-08). By the time a new job
+  # starts, the artifact is listed. A failed deploy can also be re-run on its
+  # own without rebuilding the site.
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: publish-dashboard
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deploy
         uses: actions/deploy-pages@v4

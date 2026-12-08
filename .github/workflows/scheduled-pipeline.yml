@@ -25,7 +25,7 @@ jobs:
 
   # ── Per-client analytics + GitHub Pages deploy ────────────────────────────
   # Runs after the ETL pipeline so dashboards reflect fresh data.
-  # called-by-ci: false lets client-analytics.yml's publish-dashboard job
+  # called-by-ci: false lets client-analytics.yml's publish-dashboard and deploy-pages jobs
   # handle the full build + deploy (not just the build-only path used in CI).
   client-analytics:
     needs: pipeline
