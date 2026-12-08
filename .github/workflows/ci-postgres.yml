@@ -82,7 +82,7 @@ jobs:
     needs: lint
     permissions:
       contents: read
-      pages: write # declared by the (skipped in CI) publish-dashboard job
+      pages: write # declared by the (skipped in CI) deploy-pages job
       id-token: write
     uses: ./.github/workflows/client-analytics.yml
     with:
