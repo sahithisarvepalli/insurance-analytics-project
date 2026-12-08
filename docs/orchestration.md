@@ -10,12 +10,19 @@ The pipeline has two independent schedulers. They use different databases, so th
 
 ## GitHub Actions
 
-`scheduled-pipeline.yml` calls two reusable workflows:
+`scheduled-pipeline.yml` is the nightly health check. It runs on the cron, on demand, and on a
+push to `main` that changes the site code (`src/build_pages.py`, `src/generate_html_report.py`,
+`config/clients/**` or the two workflow files).
 
-1. `run-pipeline.yml`: Kaggle ingest → transform → model → warehouse. Outputs are uploaded as
-   `pipeline-outputs-<run>` (kept 30 days).
-2. `client-analytics.yml`: the same stages once per client (matrix over `config/clients/`), then
-   reports and the Pages deploy. See [reports.md](reports.md).
+1. `client-analytics.yml`: Kaggle ingest → transform → model → warehouse + quality checks, once
+   per client (matrix over `config/clients/`), then reports. The Pages site is deployed only when
+   the data or the site code changed. See [reports.md](reports.md).
+2. **Report failure** (only if a step failed): opens an issue labelled `pipeline-failure`, or
+   comments on the open one. The issue names the failed step, any failed warehouse checks per
+   client, and what to do for each. Nothing is deployed, so the live site keeps the last good run.
+3. **Close failure issue** (only on success): closes the open `pipeline-failure` issue.
+
+GitHub emails repository watchers about new issues, so a failure reaches you by email too.
 
 Repository secrets (Settings → Secrets and variables → Actions):
 

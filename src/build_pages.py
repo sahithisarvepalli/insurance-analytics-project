@@ -11,6 +11,9 @@ Two steps, both run in client-analytics.yml:
    ``pipeline_stats.json`` and ``dashboard.html`` from the downloaded
    artifacts and writes the Pages folder: one ``index.html`` hub page plus
    each client's dashboard. Only HTML is published, never raw data files.
+   The page carries a fingerprint of its data, so the workflow can skip the
+   deploy when nothing changed, and reads the latest nightly run from GitHub's
+   API to show when the data was last checked.
    Pipeline diagnostics are encrypted with the DIAGNOSTICS_PASSKEY secret and
    open only from the page's "Service login" button.
 
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -101,6 +105,13 @@ class RunInfo:
 
 # Data older than this many hours gets a warning banner on the hub page.
 STALE_AFTER_HOURS = 48
+
+# The workflow whose runs the page reads to show the latest data check.
+HEALTH_WORKFLOW = "scheduled-pipeline.yml"
+
+# Source files that change how the site looks. A change to any of them gives
+# a new fingerprint, so the next run deploys even if the data is the same.
+SITE_SOURCES = ("src/build_pages.py", "src/generate_html_report.py")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -411,8 +422,9 @@ def _how_it_runs(repo: str) -> str:
     wf = f"{base}/actions/workflows"
     rows = [
         (
-            "Daily schedule",
-            "scheduled-pipeline.yml runs the full pipeline once a day and publishes this site.",
+            "Nightly check",
+            "scheduled-pipeline.yml runs the full pipeline and quality checks every night. "
+            "It redeploys this site only when the data or the site code changed.",
             f"{wf}/scheduled-pipeline.yml",
         ),
         (
@@ -466,6 +478,7 @@ header{background:#1565C0;color:#fff;padding:24px 32px;display:flex;
 #diagnostics-wrap{margin-top:24px}
 header h1{font-size:1.5rem;font-weight:600}
 header p{opacity:.9;font-size:.9rem}
+header .health{font-size:.8rem;opacity:.85}
 header a{color:#BBDEFB}
 .banner{background:#FFF3E0;color:#E65100;padding:10px 32px;font-size:.9rem;display:none}
 .banner.show{display:block}
@@ -619,6 +632,40 @@ _UNLOCK_JS = """
 """
 
 
+# Reads the latest runs of the nightly workflow from GitHub's public API, so
+# the page can say when data was last checked without a new deploy. The
+# figures only change when the data changes; the check line changes nightly.
+# If the API can't be reached, the page falls back to the figures' own date.
+_HEALTH_JS = """
+    function checkHealth(api, staleHours) {
+      var asof = Date.parse(document.getElementById("asof").getAttribute("datetime"));
+      var show = function (id) { document.getElementById(id).className = "banner show"; };
+      var when = function (t) {
+        return new Date(t).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+      };
+      var finish = function (lastOk) {
+        var ref = Math.max(isNaN(asof) ? 0 : asof, lastOk || 0);
+        if (ref && Date.now() - ref > staleHours * 3600 * 1000) { show("stale"); }
+      };
+      if (!api || !window.fetch) { finish(0); return; }
+      fetch(api).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+        var runs = ((data && data.workflow_runs) || []).filter(function (r) {
+          return r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped";
+        });
+        var ok = runs.find(function (r) { return r.conclusion === "success"; });
+        var okAt = ok ? Date.parse(ok.updated_at) : 0;
+        if (okAt) {
+          var line = "Last data check: " + when(okAt) + ", passed.";
+          if (okAt - asof > 3600 * 1000) { line += " No data change since the figures above."; }
+          document.getElementById("health").textContent = line;
+        }
+        if (runs.length && runs[0].conclusion === "failure") { show("check-failed"); }
+        finish(okAt);
+      }).catch(function () { finish(0); });
+    }
+"""
+
+
 def _service_login(blob: dict | None) -> tuple[str, str]:
     """Return (header button, hidden login form + diagnostics area) for the page."""
     if blob is None:
@@ -649,6 +696,7 @@ def build_index_html(
     run: RunInfo | None = None,
     generated_at: str | None = None,
     passkey: str | None = None,
+    fingerprint: str = "",
 ) -> str:
     """Return the client portal page.
 
@@ -664,11 +712,19 @@ def build_index_html(
     )
     blob = encrypt_diagnostics(build_diagnostics_html(clients, run), passkey) if passkey else None
     svc_button, svc_body = _service_login(blob)
+    repo = (run or RunInfo()).repo
+    runs_api = (
+        f"https://api.github.com/repos/{repo}/actions/workflows/{HEALTH_WORKFLOW}/runs"
+        "?branch=main&per_page=20"
+        if repo
+        else ""
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="data-fingerprint" content="{escape(fingerprint)}"/>
   <title>Insurance Analytics — Client Reports</title>
   <style>{_CSS}</style>
 </head>
@@ -678,23 +734,22 @@ def build_index_html(
       <h1>Insurance Analytics — Client Reports</h1>
       <p>Figures as of <strong><time id="asof" datetime="{escape(generated_at)}">
         {escape(_readable_time(generated_at))}</time></strong></p>
+      <p id="health" class="health"></p>
     </div>
     {svc_button}
   </header>
-  <div class="banner" id="stale">These figures are more than {STALE_AFTER_HOURS} hours old.
+  <div class="banner" id="stale">No successful data check in the last {STALE_AFTER_HOURS} hours.
     A refresh is pending.</div>
+  <div class="banner" id="check-failed">The latest data check found a problem. The figures below
+    are from the last good run and stay in place until it is fixed.</div>
   <main>
     {summaries}
     {svc_body}
   </main>
   <footer>Sample data is public Kaggle data mapped to two example clients.</footer>
   <script>
-    (function () {{
-      var t = Date.parse(document.getElementById("asof").getAttribute("datetime"));
-      if (!isNaN(t) && Date.now() - t > {STALE_AFTER_HOURS} * 3600 * 1000) {{
-        document.getElementById("stale").className = "banner show";
-      }}
-    }})();
+    {_HEALTH_JS}
+    checkHealth({json.dumps(runs_api)}, {STALE_AFTER_HOURS});
     {_UNLOCK_JS if blob else ""}
   </script>
 </body>
@@ -702,11 +757,51 @@ def build_index_html(
 """
 
 
+def _without_timestamps(value):
+    """Drop every 'generated_at' key, so two runs on the same data match."""
+    if isinstance(value, dict):
+        return {k: _without_timestamps(v) for k, v in value.items() if k != "generated_at"}
+    if isinstance(value, list):
+        return [_without_timestamps(v) for v in value]
+    return value
+
+
+def compute_fingerprint(artifacts_dir: str, site_sources: tuple[str, ...] = SITE_SOURCES) -> str:
+    """Return a SHA-256 of everything the published site is built from.
+
+    Covers each client's transform CSVs, model metric and stats (without
+    timestamps), plus the source files that render the pages. Same data and
+    same code give the same fingerprint, so the workflow can skip the deploy.
+    The dashboard HTML itself is left out: Plotly writes random element ids,
+    so it differs on every run even when nothing changed.
+    """
+    digest = hashlib.sha256()
+    root = pathlib.Path(artifacts_dir)
+    folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    for folder in folders:
+        client = _client_from_dir(folder.name)
+        for path in sorted(folder.glob("*.csv")) + sorted(folder.glob("model_metrics.txt")):
+            digest.update(f"{client}/{path.name}\n".encode())
+            digest.update(path.read_bytes())
+        stats_path = folder / STATS_FILE
+        if stats_path.exists():
+            stats = _without_timestamps(json.loads(stats_path.read_text(encoding="utf-8")))
+            digest.update(f"{client}/{STATS_FILE}\n".encode())
+            digest.update(json.dumps(stats, sort_keys=True).encode())
+    for source in site_sources:
+        path = pathlib.Path(source)
+        if path.exists():
+            digest.update(f"source/{source}\n".encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def build_site(
     artifacts_dir: str,
     pages_dir: str,
     run: RunInfo | None = None,
     passkey: str | None = None,
+    fingerprint: str = "",
 ) -> list[dict]:
     """Write index.html and copy each client's dashboard into *pages_dir*."""
     clients = gather_clients(artifacts_dir)
@@ -717,7 +812,7 @@ def build_site(
             dest = out / client["client"]
             dest.mkdir(parents=True, exist_ok=True)
             shutil.copy(client["dashboard_path"], dest / "dashboard.html")
-    html = build_index_html(clients, run=run, passkey=passkey)
+    html = build_index_html(clients, run=run, passkey=passkey, fingerprint=fingerprint)
     (out / "index.html").write_text(html, encoding="utf-8")
     logger.info("Pages site written → %s (%d client(s))", out, len(clients))
     return clients
@@ -750,6 +845,11 @@ def main(argv: list[str] | None = None) -> None:
     si = sub.add_parser("site", help="Build the Pages site from downloaded artifacts.")
     si.add_argument("--artifacts-dir", required=True)
     si.add_argument("--pages-dir", required=True)
+    si.add_argument(
+        "--fingerprint-file",
+        default="",
+        help="Also write the site's data fingerprint to this file (used to skip unchanged deploys).",
+    )
 
     args = ap.parse_args(argv)
     if args.command == "stats":
@@ -762,12 +862,19 @@ def main(argv: list[str] | None = None) -> None:
             engine=get_engine(),
         )
     else:
+        artifacts_dir = safe_path(args.artifacts_dir)
+        fingerprint = compute_fingerprint(artifacts_dir)
         build_site(
-            safe_path(args.artifacts_dir),
+            artifacts_dir,
             safe_path(args.pages_dir),
             run=RunInfo.from_env(),
             passkey=_passkey_from_env(),
+            fingerprint=fingerprint,
         )
+        if args.fingerprint_file:
+            pathlib.Path(safe_path(args.fingerprint_file)).write_text(
+                fingerprint + "\n", encoding="utf-8"
+            )
 
 
 if __name__ == "__main__":
