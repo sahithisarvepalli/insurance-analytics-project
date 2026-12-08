@@ -25,6 +25,11 @@ on:
         required: false
         default: true
         type: boolean
+      force-deploy:
+        description: Deploy the Pages site even if the data and site code are unchanged.
+        required: false
+        default: false
+        type: boolean
 
   # Called by ci-postgres.yml on every src/** change so errors are caught early.
   workflow_call:
@@ -58,6 +63,13 @@ on:
         required: false
         default: ""
         type: string
+      force-deploy:
+        description: >
+          Deploy the Pages site even if the data and site code are unchanged.
+          Otherwise the deploy is skipped and the live site stays as it is.
+        required: false
+        default: false
+        type: boolean
     secrets:
       KAGGLE_USERNAME:
         required: false
@@ -306,13 +318,29 @@ jobs:
           path: outputs/${{ matrix.client }}/
           retention-days: 30
 
-  # ── Publish dashboards to GitHub Pages ──────────────────────────────────────
+      # On failure, keep the quality check results so the failure alert in
+      # scheduled-pipeline.yml can name the failing checks.
+      - name: Upload quality results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-${{ matrix.client }}-run${{ github.run_number }}${{ inputs.artifact-suffix }}
+          path: outputs/${{ matrix.client }}/dw_quality.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ── Build the Pages site and decide whether to deploy ───────────────────────
   # Requires GitHub Pages to be enabled in the repository settings with
   # source set to "GitHub Actions".  Navigate to:
   #   Settings → Pages → Build and deployment → Source → GitHub Actions
   #
   # Once enabled, the dashboard will be published at:
   #   https://<owner>.github.io/<repo>/
+  #
+  # The site carries a fingerprint of its data and site code. If the live
+  # site already has the same fingerprint, the deploy is skipped and the live
+  # site stays as it is. The page itself reads the latest nightly run from
+  # GitHub's API, so it still shows when the data was last checked.
   publish-dashboard:
     name: Build Pages site
     needs: [set-matrix, analytics]
@@ -325,6 +353,8 @@ jobs:
     permissions:
       contents: read
       pages: read # configure-pages reads the site settings
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
 
     steps:
       - uses: actions/checkout@v4
@@ -346,12 +376,48 @@ jobs:
       - name: Build Pages site
         env:
           DIAGNOSTICS_PASSKEY: ${{ secrets.DIAGNOSTICS_PASSKEY }}
-        run: python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages
+        run: |
+          python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages \
+            --fingerprint-file fingerprint.txt
 
       - name: Setup GitHub Pages
+        id: pages
         uses: actions/configure-pages@v5
 
+      # Compare with the fingerprint in the live index.html. If the live site
+      # can't be read (first deploy, outage), deploy anyway.
+      - name: Compare with live site
+        id: compare
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          FORCE: ${{ inputs.force-deploy }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          new=$(tr -d '[:space:]' < fingerprint.txt)
+          live=$(curl -fsSL --max-time 20 "$BASE_URL/index.html" \
+            | grep -o 'name="data-fingerprint" content="[0-9a-f]*"' \
+            | sed 's/.*content="//; s/"$//' || true)
+          echo "New fingerprint:  $new"
+          echo "Live fingerprint: ${live:-<none>}"
+          if [ "$FORCE" = "true" ]; then
+            changed=true; why="forced by the force-deploy input"
+          elif [ -z "$live" ]; then
+            changed=true; why="the live site has no fingerprint yet"
+          elif [ "$new" != "$live" ]; then
+            changed=true; why="the data or the site code changed"
+          else
+            changed=false; why="no data change since the live deploy"
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          if [ "$changed" = "true" ]; then
+            echo "### Pages: deploying, because $why." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Pages: deploy skipped, $why. The live site stays as it is." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Prepare sanitized Pages content
+        if: steps.compare.outputs.changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -364,6 +430,7 @@ jobs:
           done
 
       - name: Upload Pages artifact
+        if: steps.compare.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: pages-public
@@ -378,6 +445,7 @@ jobs:
   deploy-pages:
     name: Deploy to GitHub Pages
     needs: publish-dashboard
+    if: ${{ needs.publish-dashboard.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

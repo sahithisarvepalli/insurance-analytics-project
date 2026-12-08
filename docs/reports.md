@@ -16,11 +16,17 @@ Every run of `client-analytics.yml` produces, per client:
 analytics (matrix per client)
   load → transform → model → dw_load → report → generate_html_report
   build_pages.py stats → pipeline_stats.json → upload artifact
-publish-dashboard (scheduled run on main)
-  download all client artifacts → build_pages.py site → upload Pages artifact
-deploy-pages
+publish-dashboard (scheduled-pipeline.yml on main)
+  download all client artifacts → build_pages.py site (+ data fingerprint)
+  compare fingerprint with the live site → upload Pages artifact only if it changed
+deploy-pages (only if it changed)
   deploy the uploaded artifact to Pages (separate job, so it can be re-run alone)
 ```
+
+The fingerprint is a SHA-256 of each client's transform CSVs, model metric and stats (timestamps
+removed) plus `src/build_pages.py` and `src/generate_html_report.py`. It is stored in the page as
+`<meta name="data-fingerprint">`. Same data and same site code means no deploy: the live site stays
+as it is. To deploy anyway, run **Scheduled Pipeline** with **force-deploy** ticked.
 
 Only `.html` files are published. CSVs, workbooks, DuckDB files and the stats JSON stay in the
 workflow artifacts. `build_pages.py` is tested in `tests/test_build_pages.py`.
@@ -29,7 +35,10 @@ One-time setup: **Settings → Pages → Source → GitHub Actions**.
 
 ## What the hub shows
 
-**Client view** (public): figures-as-of date, with a banner if older than 48 hours; per client,
+**Client view** (public): figures-as-of date and a "last data check" line. The page reads the latest
+runs of `scheduled-pipeline.yml` from GitHub's public API, so it shows that the nightly check passed
+(and that the data did not change) without a new deploy. A banner shows if no check has passed in 48
+hours, or if the latest check failed (the figures shown are then from the last good run). Per client,
 claims, total paid, average paid per claim and a link to the dashboard. If a data check fails the
 card says the figures are under review. Passing checks are not shown.
 
@@ -47,7 +56,8 @@ decrypts it when the passkey is entered.
 - The passkey is the `DIAGNOSTICS_PASSKEY` repository secret, never stored in code.
 - If the secret is missing, the site is published without diagnostics.
 - Use 12 or more characters: there is no server to limit guesses.
-- A new passkey takes effect on the next scheduled run.
+- A new passkey takes effect on the next deploy. If the data has not changed, run **Scheduled
+  Pipeline** with **force-deploy** ticked.
 
 ## Local dashboard
 

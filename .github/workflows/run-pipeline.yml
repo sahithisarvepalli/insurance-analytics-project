@@ -1,7 +1,7 @@
 name: Run ETL Pipeline (reusable)
 
 # ── Reusable workflow ────────────────────────────────────────────────────────
-# Called by ci-postgres.yml (test job) and scheduled-pipeline.yml.
+# Called by ci-postgres.yml (etl job).
 # Owns the Postgres service container so neither caller has to repeat it.
 #
 # Usage:

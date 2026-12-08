@@ -199,8 +199,17 @@ def run_quality_checks(dw: duckdb.DuckDBPyConnection) -> dict:
     return results
 
 
+class QualityCheckError(RuntimeError):
+    """Raised when DW quality checks fail. Carries the counts so they can be saved."""
+
+    def __init__(self, results: dict, failures: list[str]):
+        super().__init__("DW quality checks failed: " + "; ".join(failures))
+        self.results = results
+        self.failures = failures
+
+
 def _evaluate_quality_results(results: dict) -> None:
-    """Evaluate DW quality counts and raise RuntimeError on failures.
+    """Evaluate DW quality counts and raise QualityCheckError on failures.
 
     This function delegates detailed checks to smaller helpers to keep per-function complexity low
     for static analysis tools.
@@ -210,7 +219,7 @@ def _evaluate_quality_results(results: dict) -> None:
     failures.extend(_evaluate_references(results))
 
     if failures:
-        raise RuntimeError("DW quality checks failed: " + "; ".join(failures))
+        raise QualityCheckError(results, failures)
 
 
 def _evaluate_basic_counts(results: dict) -> list:
@@ -291,7 +300,13 @@ def run_dw_load(
         # Run lightweight DW quality checks (row counts, PK uniqueness, referential integrity)
         try:
             results = run_quality_checks(dw)
-        except Exception:
+        except QualityCheckError as exc:
+            # Save the failing counts first, so the failure alert can say
+            # which checks failed and what to do about them.
+            _write_qa_report(
+                {**exc.results, "status": "failed", "failures": exc.failures},
+                report_dir=report_dir,
+            )
             logger.exception("DW quality checks failed")
             raise
         _write_qa_report(results, report_dir=report_dir)

@@ -1,5 +1,16 @@
 name: Scheduled Pipeline
 
+# Nightly health check of the full pipeline on live Kaggle data.
+#
+# - Every night: ingest → transform → model → warehouse + quality checks for
+#   every client. This is the health check.
+# - The Pages site is redeployed only when the data or the site code changed.
+#   Otherwise the live site stays as it is, and its "last data check" line
+#   (read from this workflow's runs) shows that the check passed.
+# - If any step or quality check fails, nothing is deployed and an issue is
+#   opened (or updated) saying what failed and how to fix it. The issue
+#   closes itself on the next successful run.
+
 on:
   # ── Cron: runs daily at midnight IST (12:00 AM IST = 18:30 UTC) ───────────
   schedule:
@@ -7,6 +18,27 @@ on:
 
   # ── Manual trigger so you can run it on-demand from the Actions tab ────────
   workflow_dispatch:
+    inputs:
+      force-deploy:
+        description: Deploy the site even if nothing changed.
+        required: false
+        default: false
+        type: boolean
+
+  # ── Site code changed on main: rebuild and deploy ─────────────────────────
+  push:
+    branches: [main]
+    paths:
+      - "src/build_pages.py"
+      - "src/generate_html_report.py"
+      - "config/clients/**"
+      - ".github/workflows/scheduled-pipeline.yml"
+      - ".github/workflows/client-analytics.yml"
+
+# Never run two of these at once; a newer run waits for the one in progress.
+concurrency:
+  group: scheduled-pipeline
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -14,24 +46,88 @@ permissions:
   id-token: write # required for OIDC token used by deploy-pages
 
 jobs:
-  pipeline:
-    uses: ./.github/workflows/run-pipeline.yml
-    with:
-      seed-db: false # live Kaggle ingest
-      upload-outputs: true
-      load-dw: true
-      artifact-retention-days: 30
-    secrets: inherit
-
-  # ── Per-client analytics + GitHub Pages deploy ────────────────────────────
-  # Runs after the ETL pipeline so dashboards reflect fresh data.
-  # called-by-ci: false lets client-analytics.yml's publish-dashboard and deploy-pages jobs
-  # handle the full build + deploy (not just the build-only path used in CI).
+  # ── Per-client pipeline, quality checks, and Pages build/deploy ───────────
+  # called-by-ci: false lets client-analytics.yml's publish-dashboard and
+  # deploy-pages jobs run (they deploy only when something changed).
   client-analytics:
-    needs: pipeline
     uses: ./.github/workflows/client-analytics.yml
     with:
       client: "all"
       called-by-ci: false
       seed-db: false # live Kaggle ingest — dashboards show real claims data
+      force-deploy: ${{ inputs.force-deploy == true }}
     secrets: inherit
+
+  # ── Failure alert: open or update an issue with what to fix ───────────────
+  report-failure:
+    name: Report failure
+    needs: client-analytics
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Download quality results of failed clients
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: failed-*-run${{ github.run_number }}
+          path: _failed
+
+      - name: Write issue body
+        run: |
+          gh api "repos/$REPO/actions/runs/${{ github.run_id }}/jobs?per_page=100" > jobs.json
+          python -m src.pipeline_alert --jobs jobs.json --failed-dir _failed \
+            --run-url "$RUN_URL" --run-number "${{ github.run_number }}" --out alert.md
+          cat alert.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update the failure issue
+        run: |
+          gh api "repos/$REPO/labels" -f name=pipeline-failure -f color=B60205 \
+            -f description="Nightly pipeline failed" >/dev/null 2>&1 || true
+          issue=$(gh api "repos/$REPO/issues?labels=pipeline-failure&state=open&per_page=1" \
+            --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh api "repos/$REPO/issues/$issue/comments" -F body=@alert.md >/dev/null
+            echo "Commented on issue #$issue"
+          else
+            gh api "repos/$REPO/issues" -f title="Nightly pipeline failed" \
+              -f "labels[]=pipeline-failure" -F body=@alert.md --jq '"Opened issue #\(.number)"'
+          fi
+
+  # ── Recovery: close the failure issue once a run passes ───────────────────
+  close-failure-issue:
+    name: Close failure issue
+    needs: client-analytics
+    if: ${{ success() }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Close open failure issue
+        run: |
+          issue=$(gh api "repos/$REPO/issues?labels=pipeline-failure&state=open&per_page=1" \
+            --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            echo "No open failure issue."
+            exit 0
+          fi
+          gh api "repos/$REPO/issues/$issue/comments" \
+            -f body="Fixed: [run #${{ github.run_number }}]($RUN_URL) passed." >/dev/null
+          gh api -X PATCH "repos/$REPO/issues/$issue" -f state=closed -f state_reason=completed >/dev/null
+          echo "Closed issue #$issue"

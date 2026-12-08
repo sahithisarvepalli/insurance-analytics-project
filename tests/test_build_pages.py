@@ -9,6 +9,8 @@ Tests verify that:
 - Client names are HTML-escaped.
 - Clients see only headline figures; diagnostics are encrypted with the passkey.
 - Command-line folders must stay inside the project folder.
+- The data fingerprint ignores timestamps but changes with data or site code.
+- The page reads the nightly runs to show the last data check.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from src.build_pages import (
     build_site,
     check_results,
     collect_stats,
+    compute_fingerprint,
     decrypt_diagnostics,
     encrypt_diagnostics,
     gather_clients,
@@ -246,3 +249,70 @@ def test_run_info_from_env(monkeypatch):
     monkeypatch.setenv("GITHUB_RUN_ID", "5")
     monkeypatch.setenv("GITHUB_RUN_NUMBER", "3")
     assert RunInfo.from_env() == RunInfo(repo="me/repo", run_id="5", run_number="3")
+
+
+def _fingerprint_artifacts(root: pathlib.Path, claims: int = 20) -> pathlib.Path:
+    art = root / "art" / "report-client_a-run7"
+    _write_outputs(art, claims=claims)
+    collect_stats(str(art), "client_a", "Acme")
+    return root / "art"
+
+
+def test_fingerprint_ignores_timestamps_and_dashboard(tmp_path):
+    art = _fingerprint_artifacts(tmp_path)
+    first = compute_fingerprint(str(art), site_sources=())
+
+    folder = art / "report-client_a-run7"
+    stats = json.loads((folder / STATS_FILE).read_text())
+    stats["generated_at"] = "2099-01-01T00:00:00Z"
+    (folder / STATS_FILE).write_text(json.dumps(stats))
+    (folder / "dashboard.html").write_text("<div id='random-plotly-id'></div>")
+
+    assert compute_fingerprint(str(art), site_sources=()) == first
+
+
+def test_fingerprint_changes_with_data(tmp_path):
+    same = compute_fingerprint(str(_fingerprint_artifacts(tmp_path / "a")), site_sources=())
+    again = compute_fingerprint(str(_fingerprint_artifacts(tmp_path / "b")), site_sources=())
+    other = compute_fingerprint(
+        str(_fingerprint_artifacts(tmp_path / "c", claims=21)), site_sources=()
+    )
+    assert same == again
+    assert same != other
+
+
+def test_fingerprint_changes_with_site_code(tmp_path):
+    art = str(_fingerprint_artifacts(tmp_path))
+    code = tmp_path / "site.py"
+    code.write_text("v1")
+    v1 = compute_fingerprint(art, site_sources=(str(code),))
+    code.write_text("v2")
+    assert compute_fingerprint(art, site_sources=(str(code),)) != v1
+
+
+def test_index_carries_fingerprint_and_health_check():
+    html = build_index_html([_client()], run=RunInfo(repo="me/repo"), fingerprint="abc123")
+    assert '<meta name="data-fingerprint" content="abc123"/>' in html
+    assert (
+        "https://api.github.com/repos/me/repo/actions/workflows/scheduled-pipeline.yml/runs" in html
+    )
+    assert 'id="check-failed"' in html
+
+
+def test_main_site_writes_fingerprint_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _fingerprint_artifacts(tmp_path)
+    main(
+        [
+            "site",
+            "--artifacts-dir",
+            "art",
+            "--pages-dir",
+            "pages",
+            "--fingerprint-file",
+            "fingerprint.txt",
+        ]
+    )
+    fingerprint = (tmp_path / "fingerprint.txt").read_text().strip()
+    assert len(fingerprint) == 64
+    assert f'content="{fingerprint}"' in (tmp_path / "pages" / "index.html").read_text()
