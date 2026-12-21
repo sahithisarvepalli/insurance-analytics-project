@@ -51,7 +51,7 @@ jobs:
       - name: Lint (ruff + pylint)
         run: |
           ruff check src tests
-          pylint src || true   # treat warnings as non-blocking
+          pylint src   # any pylint message fails the build
 
       - name: Type check (mypy)
         run: mypy src
@@ -166,13 +166,16 @@ jobs:
       - name: Initialise and seed test database
         run: python .github/scripts/seed_test_db.py
 
+      # Coverage floor: 92% (main was at 93% when the floor was set). Raise it
+      # when coverage goes up; never lower it to get a PR through.
       - name: Run tests with coverage
         run: |
           mkdir -p build/reports
           pytest -q \
             --junitxml=build/reports/junit-report.xml \
             --cov=src \
-            --cov-report=xml:build/reports/coverage.xml
+            --cov-report=xml:build/reports/coverage.xml \
+            --cov-fail-under=92
 
       - name: Archive test results
         uses: actions/upload-artifact@v4
@@ -208,10 +211,12 @@ jobs:
         with:
           dev-deps: "true"
 
+      # Inputs for SonarCloud only; the lint job is the gate. --exit-zero still
+      # fails if the tool itself crashes, which `|| true` used to hide.
       - name: Generate static reports
         run: |
-          pylint src --output-format=parseable > pylint-report.txt || true
-          bandit -r src -f json -o bandit-report.json || true
+          pylint src --output-format=parseable --exit-zero > pylint-report.txt
+          bandit -r src -c pyproject.toml -f json -o bandit-report.json --exit-zero
 
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v5.0.0

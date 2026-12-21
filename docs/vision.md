@@ -67,6 +67,6 @@ public, synthetic (no real patients), and in genuine claims layouts that differ 
 | Load strategy | Full refresh | Incremental upsert plus `load_audit` | CDC-style loads, late claims by month |
 | Member history | Overwritten | SCD type 2 `dim_member` | Full history across dimensions |
 | Reconciliation | Shown on diagnostics page | Gates CI and publishing | Gates every layer |
-| CI gates | Some steps non-blocking | Coverage minimum, blocking lint | Same gates reused across repos |
+| CI gates | Blocking lint and a 92% coverage floor; not yet required checks | Required status checks on `main` | Same gates reused across repos |
 | Orchestration | Airflow smoke-tested | Full DAG run with timeouts and failure alerts | Same DAG on managed Airflow |
 | Scale | pandas and DuckDB | | PySpark and Delta for large clients |
