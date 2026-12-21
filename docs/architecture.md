@@ -71,7 +71,9 @@ These are open on purpose and tracked as future work:
   The drop and the inserts are separate transactions, so a failed insert leaves the tables empty.
 - **Age is whole days // 365**, which ignores leap days, so a member counts a year older a few days
   before their birthday. Ages are worked out on the run date (`--run-date` or `RUN_DATE`), so reruns match.
-- **No schema-drift check.** Unmapped or missing source columns are dropped or defaulted silently.
+- **No schema-drift check on Kaggle data.** Client files are checked against a contract in
+  `client_ingest.py` and fail on a missing, extra or wrongly typed column. The Kaggle path still fills
+  missing columns from `_SCHEMA_DEFAULTS` (service date 2023-01-01, diagnosis Z00, procedure 99213).
 - **No end-to-end reconciliation gate.** Row counts per stage are shown on the diagnostics page but
   do not stop the pipeline.
 - **No history.** `dim_member` is overwritten (no SCD type 2) and late-arriving claims are only
