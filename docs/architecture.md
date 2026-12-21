@@ -71,7 +71,8 @@ These are open on purpose and tracked as future work:
   The drop and the inserts are separate transactions, so a failed insert leaves the tables empty.
 - **Non-atomic warehouse reload.** Each DuckDB table is reloaded with `DELETE` then `INSERT`, outside
   one transaction.
-- **`age_band` depends on today's date**, so two runs on different days can differ.
+- **Age is whole days // 365**, which ignores leap days, so a member counts a year older a few days
+  before their birthday. Ages are worked out on the run date (`--run-date` or `RUN_DATE`), so reruns match.
 - **No schema-drift check.** Unmapped or missing source columns are dropped or defaulted silently.
 - **No end-to-end reconciliation gate.** Row counts per stage are shown on the diagnostics page but
   do not stop the pipeline.
