@@ -6,6 +6,7 @@ import os
 import pandas as pd
 
 from .paths import safe_path
+from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
 _PAID_AMOUNT_COL = "paid_amount"
@@ -13,7 +14,7 @@ _BILLED_AMOUNT_COL = "billed_amount"
 _ALLOWED_AMOUNT_COL = "allowed_amount"
 
 
-def run_transform(output_dir: str = "outputs"):
+def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | None = None):
     """Run the full claims transformation pipeline and write CSV outputs.
 
     Parameters
@@ -22,7 +23,11 @@ def run_transform(output_dir: str = "outputs"):
         Directory where output CSV files are written.  Defaults to ``"outputs"``.
         Pass a client-specific path (e.g. ``"outputs/client_a"``) to isolate
         per-client reports.
+    run_date:
+        Date the run is for; ages and age bands are worked out on this date.
+        Defaults to ``$RUN_DATE``, else today (see ``src.run_date``).
     """
+    as_of = resolve_run_date(run_date)
     eng = get_engine()
 
     q = """
@@ -50,8 +55,7 @@ def run_transform(output_dir: str = "outputs"):
     logger.info("Loaded %d joined rows", len(df))
 
     # Derivations
-    today = pd.Timestamp.now().normalize()
-    df["age"] = (today - df["dob"]).dt.days // 365
+    df["age"] = age_on(df["dob"], as_of)
     df["age_band"] = pd.cut(
         df["age"],
         bins=[0, 18, 30, 45, 60, 200],
@@ -148,8 +152,9 @@ def main(argv: list[str] | None = None) -> None:
         default="outputs",
         help="Directory to write output CSV files (default: outputs).",
     )
+    add_run_date_argument(ap)
     args = ap.parse_args(argv)
-    run_transform(output_dir=safe_path(args.output_dir))
+    run_transform(output_dir=safe_path(args.output_dir), run_date=args.run_date)
 
 
 if __name__ == "__main__":

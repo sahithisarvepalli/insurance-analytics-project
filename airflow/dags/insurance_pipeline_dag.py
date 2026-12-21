@@ -49,9 +49,13 @@ DEFAULT_ARGS = {
 
 # Common env passed to every BashOperator so the Python modules can
 # find the database and import the src package.
+# RUN_DATE is the run's logical date ({{ ds }}, rendered by Airflow because
+# BashOperator templates `env`). Every task in one run uses the same date, and
+# clearing and rerunning a past day rebuilds that day's files, not today's.
 TASK_ENV = {
     "DATABASE_URL": DATABASE_URL,
     "PYTHONPATH": PROJECT_DIR,
+    "RUN_DATE": "{{ ds }}",
 }
 
 # ---------------------------------------------------------------------------
@@ -68,9 +72,7 @@ with DAG(
 ) as dag:
     kaggle_ingest = BashOperator(
         task_id="kaggle_ingest",
-        bash_command=(
-            f"cd {PROJECT_DIR} && " f"{PY} -m src.load " f"--kaggle-config {KAGGLE_CONFIG}"
-        ),
+        bash_command=(f"cd {PROJECT_DIR} && {PY} -m src.load --kaggle-config {KAGGLE_CONFIG}"),
         env={
             **TASK_ENV,
             "KAGGLE_USERNAME": os.getenv("KAGGLE_USERNAME", ""),
@@ -99,7 +101,7 @@ with DAG(
     report = BashOperator(
         task_id="generate_excel_report",
         bash_command=(
-            f"cd {PROJECT_DIR} && " f"{PY} -m src.report --out outputs/insurance_summary.xlsx"
+            f"cd {PROJECT_DIR} && {PY} -m src.report --out outputs/insurance_summary.xlsx"
         ),
         env=TASK_ENV,
     )

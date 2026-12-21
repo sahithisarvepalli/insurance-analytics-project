@@ -43,9 +43,14 @@ def test_cli_rejects_paths_outside_project(entry, argv):
 @pytest.mark.parametrize(
     "args",
     [
-        argparse.Namespace(client_config="../client.yaml", kaggle_config=None, kaggle_dataset=None),
         argparse.Namespace(
-            client_config=None, kaggle_config="/etc/kaggle.yaml", kaggle_dataset=None
+            client_config="../client.yaml", kaggle_config=None, kaggle_dataset=None, run_date=None
+        ),
+        argparse.Namespace(
+            client_config=None,
+            kaggle_config="/etc/kaggle.yaml",
+            kaggle_dataset=None,
+            run_date=None,
         ),
     ],
 )
@@ -57,13 +62,13 @@ def test_load_rejects_config_outside_project(args):
 def test_transform_main_passes_absolute_path_inside_project(tmp_path):
     with patch("src.transform.run_transform") as run:
         transform.main(["--output-dir", "outputs/client_a"])
-    run.assert_called_once_with(output_dir=str(tmp_path / "outputs" / "client_a"))
+    run.assert_called_once_with(output_dir=str(tmp_path / "outputs" / "client_a"), run_date=None)
 
 
 def test_model_main_passes_absolute_path_inside_project(tmp_path):
     with patch("src.model.run_model") as run:
         model.main(["--output-dir", "outputs/client_a"])
-    run.assert_called_once_with(output_dir=str(tmp_path / "outputs" / "client_a"))
+    run.assert_called_once_with(output_dir=str(tmp_path / "outputs" / "client_a"), run_date=None)
 
 
 def test_dw_load_main_uses_defaults_inside_project(tmp_path, monkeypatch):
@@ -74,12 +79,16 @@ def test_dw_load_main_uses_defaults_inside_project(tmp_path, monkeypatch):
         str(tmp_path / "outputs" / "insurance_dw.duckdb"),
         report_dir=str(tmp_path / "build" / "reports"),
         output_dir=str(tmp_path / "outputs"),
+        run_date=None,
     )
 
 
 def test_load_main_passes_client_config_inside_project(tmp_path):
     args = argparse.Namespace(
-        client_config="config/clients/acme.yaml", kaggle_config=None, kaggle_dataset=None
+        client_config="config/clients/acme.yaml",
+        kaggle_config=None,
+        kaggle_dataset=None,
+        run_date=None,
     )
     with patch("src.load.load_from_client_csv") as run:
         load.main(args)
