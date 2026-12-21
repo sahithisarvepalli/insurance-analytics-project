@@ -9,6 +9,7 @@ from sqlalchemy import inspect, text
 from .client_ingest import load_client_data
 from .kaggle_ingest import load_kaggle_data
 from .paths import safe_path
+from .run_date import add_run_date_argument
 from .utils import get_engine, logger
 
 _SCHEMA = "insurance"
@@ -52,6 +53,7 @@ def _table_columns(con, table: str) -> list:
 def load_from_kaggle(
     config_path: str = "config/kaggle.yaml",
     active_dataset: str | None = None,
+    run_date: str | None = None,
 ) -> None:
     """Download (if needed) a Kaggle dataset and load it into the database.
 
@@ -68,8 +70,11 @@ def load_from_kaggle(
         Override the ``active_dataset`` key in the YAML, e.g.
         ``"healthcare_admissions"`` to select the second dataset without editing
         the config file.
+    run_date:
+        Date the run is for (``YYYY-MM-DD``); used to derive dates of birth
+        from an age column. Defaults to ``$RUN_DATE``, else today.
     """
-    dfs = load_kaggle_data(config_path, active_dataset)
+    dfs = load_kaggle_data(config_path, active_dataset, run_date)
     _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"])
     logger.info("Done loading Kaggle data.")
 
@@ -222,7 +227,11 @@ def main(parsed_args):
     if parsed_args.client_config:
         load_from_client_csv(safe_path(parsed_args.client_config))
     else:
-        load_from_kaggle(safe_path(parsed_args.kaggle_config), parsed_args.kaggle_dataset)
+        load_from_kaggle(
+            safe_path(parsed_args.kaggle_config),
+            parsed_args.kaggle_dataset,
+            parsed_args.run_date,
+        )
 
 
 if __name__ == "__main__":
@@ -245,4 +254,5 @@ if __name__ == "__main__":
         help="Path to a client CSV YAML config (e.g. config/clients/client_a.yaml). "
         "When provided, client CSV data is loaded instead of Kaggle.",
     )
+    add_run_date_argument(ap)
     main(ap.parse_args())

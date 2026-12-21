@@ -28,6 +28,8 @@ import pathlib
 import pandas as pd
 import yaml
 
+from .run_date import resolve_run_date
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = "config/kaggle.yaml"
@@ -163,7 +165,9 @@ def _apply_mapping(df: pd.DataFrame, col_map: dict, defaults: dict) -> pd.DataFr
 # ────────────────────────────────────────────────────────────────────────────
 
 
-def _derive_members(claims_df: pd.DataFrame) -> pd.DataFrame:
+def _derive_members(
+    claims_df: pd.DataFrame, run_date: pd.Timestamp | str | None = None
+) -> pd.DataFrame:
     """Build a *members* DataFrame from unique ``member_id`` values in claims.
 
     When the claims data contains demographic columns produced by Kaggle column
@@ -173,11 +177,11 @@ def _derive_members(claims_df: pd.DataFrame) -> pd.DataFrame:
     unique_claims = claims_df.drop_duplicates(subset=["member_id"]).reset_index(drop=True)
     member_ids = unique_claims["member_id"].values
 
-    # Derive DOB from age when available, otherwise use a fixed reference date
+    # Derive DOB from age on the run date, so a reload for the same date gives the same DOBs.
     # Use 365.25 days/year to account for leap years in the conversion.
     if "age" in unique_claims.columns:
-        today = pd.Timestamp.now().normalize()
-        dob: pd.Series = today - pd.to_timedelta(
+        as_of = resolve_run_date(run_date)
+        dob: pd.Series = as_of - pd.to_timedelta(
             pd.to_numeric(unique_claims["age"], errors="coerce").fillna(0) * 365.25,
             unit="D",
         )
@@ -298,7 +302,9 @@ def _load_role_files(
     return result
 
 
-def _ensure_claims_keys(result: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+def _ensure_claims_keys(
+    result: dict[str, pd.DataFrame], run_date: pd.Timestamp | str | None = None
+) -> dict[str, pd.DataFrame]:
     """Ensure claims has member_id / provider_id; derive missing member/provider tables."""
     claims_df = result["claims"]
     if "member_id" not in claims_df.columns:
@@ -311,7 +317,7 @@ def _ensure_claims_keys(result: dict[str, pd.DataFrame]) -> dict[str, pd.DataFra
 
     if "members" not in result:
         logger.info("No members file configured — deriving members from claims data.")
-        result["members"] = _derive_members(result["claims"])
+        result["members"] = _derive_members(result["claims"], run_date)
     if "providers" not in result:
         logger.info("No providers file configured — deriving providers from claims data.")
         result["providers"] = _derive_providers(result["claims"])
@@ -370,6 +376,7 @@ def _validate_provider_fk(result: dict[str, pd.DataFrame]) -> None:
 def load_kaggle_data(
     config_path: str = _DEFAULT_CONFIG,
     active_dataset: str | None = None,
+    run_date: pd.Timestamp | str | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Download (if needed) and map a Kaggle dataset to the pipeline schema.
 
@@ -382,6 +389,9 @@ def load_kaggle_data(
         Override the ``active_dataset`` key from the YAML.  Useful for
         selecting ``insurance_claims`` instead of the default
         ``insurance_charges`` without editing the config file.
+    run_date:
+        Date the run is for. When members are derived from an ``age`` column,
+        their date of birth is worked out back from this date.
 
     Returns
     -------
@@ -419,7 +429,7 @@ def load_kaggle_data(
             "Check the 'files' section in config/kaggle.yaml."
         )
 
-    result = _ensure_claims_keys(result)
+    result = _ensure_claims_keys(result, run_date)
 
     if "members" in files:
         _validate_member_fk(result)

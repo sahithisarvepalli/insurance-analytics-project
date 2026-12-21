@@ -12,7 +12,7 @@ so they always reflect the latest aggregation logic without a rigid schema const
 import argparse
 import json
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from importlib import resources
 
 import duckdb
@@ -20,6 +20,7 @@ import pandas as pd
 from sqlalchemy.engine import Engine
 
 from .paths import safe_path
+from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
 _DEFAULT_DW_PATH = "outputs/insurance_dw.duckdb"
@@ -49,15 +50,16 @@ def get_dw_conn(path: str = _DEFAULT_DW_PATH) -> duckdb.DuckDBPyConnection:
     return conn
 
 
-def load_dim_member(dw: duckdb.DuckDBPyConnection, engine: Engine) -> None:
-    """Load dim_member from Postgres insurance.member, deriving age_band."""
+def load_dim_member(
+    dw: duckdb.DuckDBPyConnection, engine: Engine, run_date: pd.Timestamp | str | None = None
+) -> None:
+    """Load dim_member from Postgres insurance.member, deriving age_band on the run date."""
     df = pd.read_sql(
         "SELECT member_id, dob, gender, region FROM insurance.member",
         engine,
         parse_dates=["dob"],
     )
-    today = pd.Timestamp.now().normalize()
-    df["age"] = (today - df["dob"]).dt.days // 365
+    df["age"] = age_on(df["dob"], resolve_run_date(run_date))
     df["age_band"] = pd.cut(
         df["age"],
         bins=[0, 18, 30, 45, 60, 200],
@@ -89,10 +91,13 @@ def load_dim_provider(dw: duckdb.DuckDBPyConnection, engine: Engine) -> None:
     logger.info("dim_provider: loaded %d rows", len(df))
 
 
-def load_dim_date(dw: duckdb.DuckDBPyConnection) -> None:
-    """Generate and load a date dimension spanning 2010-01-01 to one year from today."""
-    start = date(2010, 1, 1)
-    end = date.today().replace(year=date.today().year + 1)
+def load_dim_date(
+    dw: duckdb.DuckDBPyConnection, run_date: pd.Timestamp | str | None = None
+) -> None:
+    """Generate and load a date dimension spanning 2010-01-01 to one year after the run date."""
+    start = pd.Timestamp(2010, 1, 1)
+    # DateOffset maps 29 Feb to 28 Feb next year; date.replace(year=...) raised on 29 Feb.
+    end = resolve_run_date(run_date) + pd.DateOffset(years=1)
     df = pd.DataFrame({"date_key": pd.date_range(start=start, end=end, freq="D")})
     df["year"] = df["date_key"].dt.year
     df["month_num"] = df["date_key"].dt.month
@@ -275,6 +280,7 @@ def run_dw_load(
     path: str = _DEFAULT_DW_PATH,
     report_dir: str = _DEFAULT_REPORT_DIR,
     output_dir: str = "outputs",
+    run_date: pd.Timestamp | str | None = None,
 ) -> None:
     """Orchestrate the full DW load: dimensions → fact table → summary tables.
 
@@ -288,13 +294,17 @@ def run_dw_load(
         Directory containing the CSV transform outputs to load into summary tables.
         Defaults to ``"outputs"``; pass a client-specific path (e.g.
         ``"outputs/client_a"``) for per-client warehouse files.
+    run_date:
+        Date the run is for: sets age bands in ``dim_member`` and the end of
+        ``dim_date``. Defaults to ``$RUN_DATE``, else today (see ``src.run_date``).
     """
+    as_of = resolve_run_date(run_date)
     engine = get_engine()
     dw = get_dw_conn(path)
     try:
-        load_dim_member(dw, engine)
+        load_dim_member(dw, engine, as_of)
         load_dim_provider(dw, engine)
-        load_dim_date(dw)
+        load_dim_date(dw, as_of)
         load_fact_claims(dw, engine)
         load_summaries(dw, output_dir=output_dir)
         # Run lightweight DW quality checks (row counts, PK uniqueness, referential integrity)
@@ -348,11 +358,13 @@ def main(argv: list[str] | None = None) -> None:
         default=_DEFAULT_REPORT_DIR,
         help="Directory where the DW QA JSON report is written (default: build/reports).",
     )
+    add_run_date_argument(ap)
     args = ap.parse_args(argv)
     run_dw_load(
         safe_path(args.dw_path),
         report_dir=safe_path(args.report_dir),
         output_dir=safe_path(args.output_dir),
+        run_date=args.run_date,
     )
 
 

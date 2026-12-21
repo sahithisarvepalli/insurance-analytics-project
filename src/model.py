@@ -12,6 +12,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from .paths import safe_path
+from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
 _FEATURE_QUERY = """
@@ -24,10 +25,11 @@ _FEATURE_QUERY = """
 """
 
 
-def _build_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
-    """Add age and the high-cost flag (top 10% of paid total); return (X, y)."""
-    today = pd.Timestamp.now().normalize()
-    df["age"] = (today - df["dob"]).dt.days // 365
+def _build_features(
+    df: pd.DataFrame, run_date: pd.Timestamp | str | None = None
+) -> tuple[pd.DataFrame, pd.Series]:
+    """Add age on the run date and the high-cost flag (top 10% of paid total); return (X, y)."""
+    df["age"] = age_on(df["dob"], resolve_run_date(run_date))
 
     thresh = np.quantile(df["paid_total"], 0.9)
     df["high_cost"] = (df["paid_total"] > thresh).astype(int)
@@ -86,7 +88,7 @@ def _write_metrics(output_dir: str, metric_label: str, score: float) -> None:
         fh.write(f"{metric_label}: {score:.4f}\n")
 
 
-def run_model(output_dir: str = "outputs"):
+def run_model(output_dir: str = "outputs", run_date: pd.Timestamp | str | None = None):
     """Train a logistic regression model to predict high-cost members and write metrics.
 
     Parameters
@@ -95,9 +97,12 @@ def run_model(output_dir: str = "outputs"):
         Directory where ``model_metrics.txt`` is written.  Defaults to ``"outputs"``.
         Pass a client-specific path (e.g. ``"outputs/client_a"``) to isolate
         per-client results.
+    run_date:
+        Date the run is for; member age is worked out on this date.
+        Defaults to ``$RUN_DATE``, else today (see ``src.run_date``).
     """
     df = pd.read_sql(_FEATURE_QUERY, get_engine(), parse_dates=["dob"])
-    X, y = _build_features(df)
+    X, y = _build_features(df, run_date)
     score, metric_label = _fit_and_score(_build_pipeline(), X, y)
     _write_metrics(output_dir, metric_label, score)
     logger.info("Model accuracy: %.4f", score)
@@ -111,8 +116,9 @@ def main(argv: list[str] | None = None) -> None:
         default="outputs",
         help="Directory to write model_metrics.txt (default: outputs).",
     )
+    add_run_date_argument(ap)
     args = ap.parse_args(argv)
-    run_model(output_dir=safe_path(args.output_dir))
+    run_model(output_dir=safe_path(args.output_dir), run_date=args.run_date)
 
 
 if __name__ == "__main__":

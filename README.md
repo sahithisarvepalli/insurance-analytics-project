@@ -45,6 +45,15 @@ make pipeline-local  # transform → model → warehouse → dashboard
 make test
 ```
 
+To rebuild the files for a past day, give the run date. Ages, age bands and the date dimension are
+worked out on that date, not on today's, so the rerun matches the original:
+
+```bash
+RUN_DATE=2026-12-08 make pipeline-local   # or --run-date 2026-12-08 on any step
+```
+
+Airflow sets `RUN_DATE` to each run's logical date. Without it, the run date is today.
+
 Running without the dev container, on WSL, or with Airflow: see [docs/setup.md](docs/setup.md).
 
 ## Documentation
