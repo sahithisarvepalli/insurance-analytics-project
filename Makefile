@@ -53,13 +53,13 @@ clean:
 test:
 	@echo "🧪 Running tests..."
 	mkdir -p build/reports
-	pytest tests/ -v --cov=src --cov-report=html:build/reports/htmlcov --cov-report=term-missing --cov-report=xml:build/reports/coverage.xml --junitxml=build/reports/junit-report.xml
+	pytest tests/ -v --cov=src --cov-report=html:build/reports/htmlcov --cov-report=term-missing --cov-report=xml:build/reports/coverage.xml --junitxml=build/reports/junit-report.xml --cov-fail-under=92
 	@echo "✅ Tests passed"
 
 lint:
 	@echo "🔍 Running linters..."
 	ruff check src tests examples/concepts
-	pylint src tests examples/concepts || true
+	pylint src
 	@echo "✅ Linting completed"
 
 format:
