@@ -61,12 +61,13 @@ def test_parse_client_config_returns_all_fields(tmp_path):
         "defaults": {"claims": {"billed_amount": 0.0}},
     }
     path = _write_config(tmp_path, cfg)
-    client_id, client_name, files, col_maps, user_defaults = _parse_client_config(path)
+    client_id, client_name, files, col_maps, user_defaults, options = _parse_client_config(path)
     assert client_id == "acme"
     assert client_name == "Acme Health"
     assert files == {"claims": "some/path.csv"}
     assert col_maps["claims"]["charge_amt"] == "paid_amount"
     assert user_defaults["claims"]["billed_amount"] == 0.0
+    assert options == {"ignore_columns": {}, "date_format": "ISO8601"}
 
 
 @pytest.mark.unit
@@ -108,27 +109,38 @@ def test_parse_client_config_raises_on_empty_yaml(tmp_path):
 # ────────────────────────────────────────────────────────────────────────────
 
 
+_CLAIMS_MAP = {
+    "charge_amt": "paid_amount",
+    "patient_id": "member_id",
+    "physician_id": "provider_id",
+    "service_dt": "service_date",
+    "icd_code": "diagnosis_code",
+    "cpt_code": "procedure_code",
+    "sex": "gender",
+    "patient_state": "region",
+}
+
+
 @pytest.mark.unit
 def test_load_client_role_files_applies_column_map(tmp_path):
-    df = pd.DataFrame({"charge_amt": [100.0, 200.0], "icd_code": ["E11.9", "I10"]})
-    csv_path = _write_csv(tmp_path, "claims.csv", df)
+    csv_path = _write_csv(tmp_path, "claims.csv", _minimal_claims_df())
     result = _load_client_role_files(
-        files={"claims": csv_path},
-        col_maps={"claims": {"charge_amt": "paid_amount", "icd_code": "diagnosis_code"}},
-        user_defaults={},
+        "acme", files={"claims": csv_path}, col_maps={"claims": _CLAIMS_MAP}, user_defaults={}
     )
     assert "paid_amount" in result["claims"].columns
     assert "diagnosis_code" in result["claims"].columns
     assert "charge_amt" not in result["claims"].columns
+    assert result["claims"]["paid_amount"].dtype.kind == "f"
+    assert str(result["claims"]["service_date"].dtype).startswith("datetime64")
 
 
 @pytest.mark.unit
 def test_load_client_role_files_injects_defaults(tmp_path):
-    df = pd.DataFrame({"paid_amount": [100.0]})
-    csv_path = _write_csv(tmp_path, "claims.csv", df)
+    csv_path = _write_csv(tmp_path, "claims.csv", _minimal_claims_df())
     result = _load_client_role_files(
+        "acme",
         files={"claims": csv_path},
-        col_maps={},
+        col_maps={"claims": _CLAIMS_MAP},
         user_defaults={"claims": {"billed_amount": 0.0, "place_of_service": "Office"}},
     )
     assert result["claims"]["billed_amount"].iloc[0] == 0.0
@@ -139,6 +151,7 @@ def test_load_client_role_files_injects_defaults(tmp_path):
 def test_load_client_role_files_raises_on_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="not found"):
         _load_client_role_files(
+            "acme",
             files={"claims": str(tmp_path / "nonexistent.csv")},
             col_maps={},
             user_defaults={},
