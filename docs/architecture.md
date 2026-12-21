@@ -59,7 +59,7 @@ has no matching member, provider or date, or a key is NULL.
 | Light transform before load, the rest after (EtLT) | Only rows that fit the schema reach PostgreSQL; aggregation runs on loaded data |
 | PostgreSQL for the operational store, DuckDB for analytics | Relational integrity on load; fast columnar queries for reporting |
 | One job per stage, each a `python -m src.<stage>` CLI | Each stage can be rerun, tested and scheduled on its own |
-| Warehouse checks raise instead of warn | Bad data stops the run before it reaches a report |
+| Warehouse reload is one transaction; checks run before commit | A failed load or failed check rolls back, so reports keep reading the last good load |
 | Static Pages site, diagnostics encrypted in the page | Free hosting with no server; see [reports.md](reports.md) |
 | Airflow tasks run in a separate Python venv | Airflow 2.10 needs SQLAlchemy 1.4; the pipeline needs 2.x |
 
@@ -69,8 +69,6 @@ These are open on purpose and tracked as future work:
 
 - **Full refresh.** `load.py` drops and recreates the `insurance` schema on every run, then inserts.
   The drop and the inserts are separate transactions, so a failed insert leaves the tables empty.
-- **Non-atomic warehouse reload.** Each DuckDB table is reloaded with `DELETE` then `INSERT`, outside
-  one transaction.
 - **Age is whole days // 365**, which ignores leap days, so a member counts a year older a few days
   before their birthday. Ages are worked out on the run date (`--run-date` or `RUN_DATE`), so reruns match.
 - **No schema-drift check.** Unmapped or missing source columns are dropped or defaulted silently.

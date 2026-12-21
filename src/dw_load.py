@@ -5,6 +5,9 @@ The DW file (outputs/insurance_dw.duckdb) is rebuilt on every pipeline run:
   2. Fact table  – fact_claims
   3. Summaries   – summary_kpis, summary_monthly, summary_loss_ratio, summary_network
 
+The rebuild is one transaction that commits only after the quality checks pass,
+so a failed run leaves the previous load untouched for readers and reports.
+
 Summary tables are created dynamically from the CSV outputs produced by src.transform,
 so they always reflect the latest aggregation logic without a rigid schema constraint.
 """
@@ -302,28 +305,44 @@ def run_dw_load(
     engine = get_engine()
     dw = get_dw_conn(path)
     try:
-        load_dim_member(dw, engine, as_of)
-        load_dim_provider(dw, engine)
-        load_dim_date(dw, as_of)
-        load_fact_claims(dw, engine)
-        load_summaries(dw, output_dir=output_dir)
-        # Run lightweight DW quality checks (row counts, PK uniqueness, referential integrity)
+        # All-or-nothing: every table is replaced inside one transaction, and the
+        # quality checks run before COMMIT. A failure at any step, including a
+        # failed check, rolls back and leaves the previous load in place.
+        dw.execute("BEGIN TRANSACTION")
         try:
+            _load_all(dw, engine, as_of, output_dir)
             results = run_quality_checks(dw)
         except QualityCheckError as exc:
+            dw.execute("ROLLBACK")
             # Save the failing counts first, so the failure alert can say
             # which checks failed and what to do about them.
             _write_qa_report(
                 {**exc.results, "status": "failed", "failures": exc.failures},
                 report_dir=report_dir,
             )
-            logger.exception("DW quality checks failed")
+            logger.exception("DW quality checks failed; previous load kept")
             raise
+        except Exception:
+            dw.execute("ROLLBACK")
+            logger.exception("DW load failed; rolled back, previous load kept")
+            raise
+        dw.execute("COMMIT")
         _write_qa_report(results, report_dir=report_dir)
         logger.info("DW load complete → %s", path)
         logger.info("DW quality checks: %s", results)
     finally:
         dw.close()
+
+
+def _load_all(
+    dw: duckdb.DuckDBPyConnection, engine: Engine, as_of: pd.Timestamp, output_dir: str
+) -> None:
+    """Replace every DW table, in dependency order. Runs inside the caller's transaction."""
+    load_dim_member(dw, engine, as_of)
+    load_dim_provider(dw, engine)
+    load_dim_date(dw, as_of)
+    load_fact_claims(dw, engine)
+    load_summaries(dw, output_dir=output_dir)
 
 
 def _write_qa_report(results: dict, report_dir: str = _DEFAULT_REPORT_DIR) -> None:
