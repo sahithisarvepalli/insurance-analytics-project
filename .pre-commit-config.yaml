@@ -23,10 +23,10 @@ repos:
       - id: ruff-check
         args: [--fix]
         types_or: [python, pyi]
-        exclude: ^(examples|airflow)/
+        exclude: ^airflow/
       - id: ruff-format
         types_or: [python, pyi]
-        exclude: ^(examples|airflow)/
+        exclude: ^airflow/
 
   - repo: https://github.com/pycqa/bandit
     rev: 1.7.6
@@ -40,4 +40,3 @@ repos:
     hooks:
       - id: docformatter
         args: [--in-place, --wrap-summaries=100, --wrap-descriptions=100]
-        exclude: ^examples/

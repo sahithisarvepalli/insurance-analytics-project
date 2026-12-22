@@ -16,17 +16,15 @@ from .utils import get_engine, logger
 _SCHEMA = "insurance"
 _IF_EXISTS = "append"
 
-# Code-bearing columns must never be cut short: a value longer than this is an error.
-_CODE_LIMITS = {
+# DDL widths of the text columns. A longer value is an error: cutting it could merge two regions.
+_WIDTHS = {
     "diagnosis_code": 8,
     "procedure_code": 8,
-}
-# Descriptive columns are trimmed to the DDL VARCHAR widths.
-_VARCHAR_LIMITS = {
     "place_of_service": 20,
     "gender": 10,
     "region": 50,
     "specialty": 80,
+    "person_id": 50,
 }
 
 
@@ -141,37 +139,20 @@ def _raise_on_unmapped_keys(fk_ids: pd.Series, mapping: dict, key: str) -> None:
     )
 
 
-def _check_code_widths(frames: dict[str, pd.DataFrame]) -> None:
-    """Raise if a code column holds values wider than the canonical DDL allows.
-
-    Code-bearing columns must not be silently truncated: if source values exceed
-    the DDL width, the mapping or DDL must be corrected explicitly. Raising here
-    catches data corruption before the insert.
-    """
-    for col, max_len in _CODE_LIMITS.items():
-        for df_name, df in frames.items():
+def _check_widths(frames: dict[str, pd.DataFrame]) -> None:
+    """Raise if a text value is wider than its column, instead of cutting it."""
+    for name, df in frames.items():
+        for col, width in _WIDTHS.items():
             if col not in df.columns:
                 continue
-            nonnull = df[col].dropna()
-            too_long = nonnull[nonnull.astype(str).str.len() > max_len]
+            values = df[col].dropna().astype(str)
+            too_long = values[values.str.len() > width]
             if not too_long.empty:
                 raise ValueError(
-                    f"Column '{col}' in {df_name} contains values longer than "
-                    f"{max_len} characters.  Refusing to truncate code-bearing data; "
-                    f"widen the canonical DDL or correct the source mapping.  "
-                    f"Example value: {too_long.iloc[0]!r}"
+                    f"Column '{col}' in {name} has {len(too_long)} value(s) longer than {width} "
+                    f"characters, such as {too_long.iloc[0]!r}. Correct the column map, or widen "
+                    "the column in src/sql/ddl_create_tables.sql."
                 )
-
-
-def _truncate_descriptive(frames: dict[str, pd.DataFrame]) -> None:
-    """Trim descriptive (non-code) columns in place to the DDL VARCHAR widths.
-
-    Uses pandas nullable StringDtype so NAs are preserved as NA (not 'nan').
-    """
-    for col, max_len in _VARCHAR_LIMITS.items():
-        for df in frames.values():
-            if col in df.columns:
-                df[col] = df[col].astype(pd.StringDtype()).str[:max_len]
 
 
 def _insert_dataframes(
@@ -208,8 +189,7 @@ def _insert_dataframes(
         claims_df = claims_df.drop(columns=["claim_id"], errors="ignore")
 
         frames = {"claims": claims_df, "members": members_df, "providers": providers_df}
-        _check_code_widths(frames)
-        _truncate_descriptive(frames)
+        _check_widths(frames)
 
         for table, df in (("member", members_df), ("provider", providers_df), ("claim", claims_df)):
             df.to_sql(table, con, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)

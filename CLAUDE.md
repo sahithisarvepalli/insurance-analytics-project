@@ -14,7 +14,7 @@ site. Python 3.11. GitHub Actions runs it every night.
 | `.github/` | Workflows, composite actions, helper scripts | Read `docs/ci.md` first |
 | `airflow/` | Local Airflow only | GitHub Actions is the real schedule |
 | `docs/` | One topic per file | The README links here; keep detail out of it |
-| `examples/`, `notebooks/` | Reference code | `src/` never imports from them |
+| `notebooks/` | Sample SQL for the warehouse | `src/` never imports from it |
 
 `data/` and `outputs/` are created at run time. Never commit them.
 
@@ -27,8 +27,7 @@ make format                              # fix formatting
 make lint quality test && mypy src       # lint, security, tests, types
 ```
 
-Tests need PostgreSQL with the sample claims loaded. Do not use `make check`: it runs `mypy --strict`,
-which CI does not, and it fails.
+Tests need PostgreSQL with the sample claims loaded. `make check` runs lint, types, tests and security.
 
 ## Code Rules
 

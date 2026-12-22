@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from src.load import _check_code_widths, _map_to_surrogate, _truncate_descriptive
+from src.load import _check_widths, _map_to_surrogate
 
 
 def test_map_to_surrogate_leaves_integer_keys_alone():
@@ -62,21 +62,12 @@ def test_map_to_surrogate_skips_when_key_missing():
     assert _map_to_surrogate(dim, "provider_id", fk) == (dim, fk)
 
 
-def test_check_code_widths_rejects_long_codes():
-    frames = {"claims": pd.DataFrame({"diagnosis_code": ["A01", "TOOLONGCODE"]})}
-    with pytest.raises(ValueError, match="diagnosis_code' in claims"):
-        _check_code_widths(frames)
-
-
-def test_check_code_widths_allows_short_codes_and_nulls():
-    frames = {"claims": pd.DataFrame({"procedure_code": ["99213", None]})}
-    _check_code_widths(frames)
-
-
-def test_truncate_descriptive_trims_in_place_and_keeps_nulls():
-    members = pd.DataFrame({"gender": ["F" * 15, None], "region": ["North", "South"]})
-    claims = pd.DataFrame({"place_of_service": ["X" * 30]})
-    _truncate_descriptive({"members": members, "claims": claims})
-    assert members["gender"].iloc[0] == "F" * 10
-    assert pd.isna(members["gender"].iloc[1])
-    assert claims["place_of_service"].iloc[0] == "X" * 20
+@pytest.mark.parametrize(
+    ("column", "width"), [("diagnosis_code", 8), ("region", 50), ("person_id", 50)]
+)
+def test_value_wider_than_its_column_is_refused_not_cut(column, width):
+    fits = pd.DataFrame({column: ["x" * width, None]})
+    _check_widths({"members": fits})
+    too_long = {"members": pd.DataFrame({column: ["x" * (width + 1), None]})}
+    with pytest.raises(ValueError, match=f"'{column}' in members has 1 value"):
+        _check_widths(too_long)
