@@ -207,16 +207,26 @@ def _check_contract(df: pd.DataFrame, role: str, date_format: str) -> list[str]:
                     f"column '{col}' has {int(bad.sum())} value(s) that are not a {kind} "
                     f"({_describe(df[col], bad)})"
                 )
-    if role == "claims" and "claim_id" in df.columns:
-        # Checked here because load.py drops claim_id and lets PostgreSQL number the rows.
-        ids = df["claim_id"].astype("string").str.strip().replace("", pd.NA)
-        repeated = ids.notna() & ids.duplicated()
-        if repeated.any():
-            problems.append(
-                f"column 'claim_id' repeats an earlier claim on {int(repeated.sum())} row(s) "
-                f"({_describe(df['claim_id'], repeated)})"
-            )
+    if role == "claims":
+        problems += _repeated_claims(df)
     return problems
+
+
+def _repeated_claims(df: pd.DataFrame) -> list[str]:
+    """Return a message if two claims share a ``claim_id`` (blank IDs are not compared).
+
+    Checked here because load.py drops claim_id and lets PostgreSQL number the rows.
+    """
+    if "claim_id" not in df.columns:
+        return []
+    ids = df["claim_id"].astype("string").str.strip().replace("", pd.NA)
+    repeated = ids.notna() & ids.duplicated()
+    if not repeated.any():
+        return []
+    return [
+        f"column 'claim_id' repeats an earlier claim on {int(repeated.sum())} row(s) "
+        f"({_describe(df['claim_id'], repeated)})"
+    ]
 
 
 def _load_client_role_files(
