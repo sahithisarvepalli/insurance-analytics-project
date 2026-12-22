@@ -118,8 +118,9 @@ def _write_outputs(tmp_path, **frames) -> None:
 )
 def test_missing_column_is_refused(validate, make, column):
     validate(make())  # complete, so it passes
+    incomplete = make().drop(columns=[column])
     with pytest.raises(ValueError, match=column):
-        validate(make().drop(columns=[column]))
+        validate(incomplete)
 
 
 # ────────────────────────────────────────────────────────────────────────────
