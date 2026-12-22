@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -15,16 +16,26 @@ from .paths import safe_path
 from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
-_CATEGORIES = ("member_region", "in_network")
+_CATEGORIES = ("member_region", "in_network", "smoker")
 
+# One row per member, in a fixed order so that a rerun holds back the same members.
+# In network means every claim was.
 _FEATURE_QUERY = """
-    SELECT c.member_id, m.dob, m.region AS member_region, p.in_network,
+    SELECT c.member_id, m.dob, m.region AS member_region, m.smoker,
+           BOOL_AND(p.in_network) AS in_network,
            SUM(c.paid_amount) AS paid_total
     FROM insurance.claim c
     JOIN insurance.member m ON c.member_id = m.member_id
     JOIN insurance.provider p ON c.provider_id = p.provider_id
-    GROUP BY c.member_id, m.dob, m.region, p.in_network
+    GROUP BY c.member_id, m.dob, m.region, m.smoker
+    ORDER BY c.member_id
 """
+
+_TEST_SHARE = 0.2
+# 20% of 55 is 11: scores of a smaller group could describe a person (see src/privacy.py).
+_MIN_HIGH_COST = 55
+# A region or other category with fewer training members than this joins one shared group.
+_MIN_CATEGORY = 100
 
 
 def _build_features(
@@ -54,7 +65,7 @@ def _build_pipeline(features: list[str]) -> Pipeline:
             ("num", StandardScaler(), [c for c in features if c == "age"]),
             (
                 "cat",
-                OneHotEncoder(handle_unknown="ignore"),
+                OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=_MIN_CATEGORY),
                 [c for c in features if c in _CATEGORIES],
             ),
         ]
@@ -67,47 +78,47 @@ def _build_pipeline(features: list[str]) -> Pipeline:
     )
 
 
-def _fit_and_score(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> tuple[float, str]:
-    """Fit *model* and return ``(score, metric_label)``.
+def _measure(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> list[tuple[str, str, str]]:
+    """Train on 80% of members and return ``(measure, result, meaning)`` rows for the rest.
 
-    Uses a stratified 80/20 split when every class has at least two rows.
-    Small seeded datasets in CI may not, so it falls back to training accuracy
-    (or a 1.0 baseline when there is only one class).
+    Accuracy is left out: calling nobody high-cost is already 90% accurate.
     """
-    class_counts = y.value_counts()
-    can_stratify = y.nunique() > 1 and not class_counts.empty and class_counts.min() >= 2
-
-    if can_stratify:
-        x_train, x_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.2, stratify=y, random_state=42
-        )
-        model.fit(x_train, y_train)
-        return model.score(x_test, y_test), "LogisticRegression accuracy"
-
-    logger.warning(
-        "Fallback model path used due to insufficient class counts for stratified split: %s",
-        class_counts.to_dict(),
+    x_train, x_test, y_train, y_test = train_test_split(
+        X, y, test_size=_TEST_SHARE, stratify=y, random_state=42
     )
-    if y.nunique() < 2:
-        return 1.0, "LogisticRegression skipped (single target class), baseline accuracy"
-    model.fit(X, y)
-    return model.score(X, y), "LogisticRegression train accuracy (fallback, no stratified split)"
+    model.fit(x_train, y_train)
+    flagged = model.predict(x_test)
+    auc = roc_auc_score(y_test, model.predict_proba(x_test)[:, 1])
+    found = recall_score(y_test, flagged)
+    correct = precision_score(y_test, flagged, zero_division=0)
+    return [
+        ("AUC", f"{auc:.2f}", "0.5 is guessing and 1 is perfect"),
+        ("High-cost members found", f"{found:.0%}", "Share of high-cost members the model flags"),
+        (
+            "Correct flags",
+            f"{correct:.0%}",
+            f"Share of flagged members who are high-cost; guessing gives {y_test.mean():.0%}",
+        ),
+        ("Members tested", f"{len(y_test):,}", "Held back from training"),
+    ]
 
 
-def _write_metrics(output_dir: str, metric_label: str, score: float | None) -> None:
-    """Write ``model_metrics.txt`` into *output_dir*."""
-    os.makedirs(output_dir, exist_ok=True)
-    with open(os.path.join(output_dir, "model_metrics.txt"), "w", encoding="utf-8") as fh:
-        fh.write(metric_label + ("" if score is None else f": {score:.4f}") + "\n")
+def _not_trained(X: pd.DataFrame, y: pd.Series) -> str | None:
+    """Return why no model can be trained, or None if one can."""
+    if X.columns.empty:
+        return "The source has no member data"
+    if y.sum() < _MIN_HIGH_COST:
+        return f"Fewer than {_MIN_HIGH_COST} high-cost members"
+    return None
 
 
 def run_model(output_dir: str = "outputs", run_date: pd.Timestamp | str | None = None):
-    """Train a logistic regression model to predict high-cost members and write metrics.
+    """Train a logistic regression model to predict high-cost members and write its measures.
 
     Parameters
     ----------
     output_dir:
-        Directory where ``model_metrics.txt`` is written.  Defaults to ``"outputs"``.
+        Directory where ``model_metrics.csv`` is written.  Defaults to ``"outputs"``.
         Pass a client-specific path (e.g. ``"outputs/client_a"``) to isolate
         per-client results.
     run_date:
@@ -116,13 +127,17 @@ def run_model(output_dir: str = "outputs", run_date: pd.Timestamp | str | None =
     """
     df = pd.read_sql(_FEATURE_QUERY, get_engine(), parse_dates=["dob"])
     X, y = _build_features(df, run_date)
-    if X.columns.empty:
-        _write_metrics(output_dir, "Not trained, because the source has no member data", None)
-        logger.warning("Model not trained: no age, region or network status in the source")
-        return
-    score, metric_label = _fit_and_score(_build_pipeline(list(X.columns)), X, y)
-    _write_metrics(output_dir, metric_label, score)
-    logger.info("Model accuracy: %.4f", score)
+    problem = _not_trained(X, y)
+    if problem:
+        logger.warning("Model not trained: %s", problem)
+        rows = [("Model", "Not trained", problem)]
+    else:
+        rows = _measure(_build_pipeline(list(X.columns)), X, y)
+        logger.info("Model on %s: %s", list(X.columns), {name: value for name, value, _ in rows})
+    os.makedirs(output_dir, exist_ok=True)
+    pd.DataFrame(rows, columns=["measure", "result", "meaning"]).to_csv(
+        os.path.join(output_dir, "model_metrics.csv"), index=False
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -131,7 +146,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--output-dir",
         default="outputs",
-        help="Directory to write model_metrics.txt (default: outputs).",
+        help="Directory to write model_metrics.csv (default: outputs).",
     )
     add_run_date_argument(ap)
     args = ap.parse_args(argv)

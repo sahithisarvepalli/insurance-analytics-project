@@ -10,10 +10,10 @@ Charts included
 * **KPIs** — paid totals and claim counts by member region, split by network status.
 * **Monthly Trends** — paid totals over time by member region, or for all regions
   combined when a region has too few claims in a month.
-* **Loss Ratio** — billed / allowed / paid amounts side-by-side with loss ratio %.
+* **Paid-to-Billed** — billed / allowed / paid amounts side-by-side with paid-to-billed %.
 * **Network Utilization** — pie chart of in-network vs out-of-network claims.
 * **Diagnosis Summary** — top-10 ICD codes ranked by paid total.
-* **Model Metrics** — accuracy card from the predictive model run.
+* **Model Metrics** — how well the model finds high-cost members it was not trained on.
 
 Groups with fewer than 11 claims are never shown (see ``src/privacy.py``).
 A tab is left out, and named at the top of the page, when the source file has no data
@@ -453,10 +453,10 @@ def _monthly_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> s
     return _fig_card(fig) + note
 
 
-def _loss_ratio_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
-    """Return HTML content for the Loss Ratio tab."""
+def _paid_to_billed_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
+    """Return HTML content for the Paid-to-Billed tab."""
     if df is None or df.empty:
-        return '<div class="no-data">No loss ratio data available.</div>'
+        return '<div class="no-data">No paid-to-billed data available.</div>'
 
     df = df.copy()
 
@@ -481,26 +481,26 @@ def _loss_ratio_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -
     top_regions = region_agg.nlargest(_MAX_REGIONS, "paid_total")["member_region"].tolist()
     region_agg = region_agg[region_agg["member_region"].isin(top_regions)]
 
-    # Recompute loss ratio on the aggregated totals (billed may be 0 for some datasets).
+    # Recompute paid-to-billed on the aggregated totals (billed may be 0 for some datasets).
     billed_pos = region_agg["billed_total"] > 0
-    region_agg["loss_ratio_pct"] = (
+    region_agg["paid_to_billed_pct"] = (
         (region_agg["paid_total"] / region_agg["billed_total"].where(billed_pos) * 100)
         .where(billed_pos)
         .round(2)
     )
 
-    has_loss_ratio = region_agg["loss_ratio_pct"].notna().any()
+    has_paid_to_billed = region_agg["paid_to_billed_pct"].notna().any()
     # A bar of zeros says nothing, so billed and allowed need a value above 0.
     has_billed = bool((region_agg["billed_total"] > 0).any())
     has_allowed = bool((region_agg["allowed_total"] > 0).any())
 
     x_labels = region_agg["member_region"].astype(str)
 
-    cols = 2 if has_loss_ratio else 1
+    cols = 2 if has_paid_to_billed else 1
     amount = html_mod.escape(amount.capitalize())
     subplot_titles = ["Amounts by Region (Top 10)"]
-    if has_loss_ratio:
-        subplot_titles.append("Loss Ratio % by Region")
+    if has_paid_to_billed:
+        subplot_titles.append("Paid-to-Billed % by Region")
     fig = make_subplots(
         rows=1,
         cols=cols,
@@ -530,14 +530,14 @@ def _loss_ratio_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -
         col=1,
     )
 
-    if has_loss_ratio:
+    if has_paid_to_billed:
         fig.add_trace(
             go.Bar(
-                name="Loss Ratio %",
+                name="Paid-to-Billed %",
                 x=x_labels,
-                y=region_agg["loss_ratio_pct"],
+                y=region_agg["paid_to_billed_pct"],
                 marker_color=_ORANGE,
-                text=region_agg["loss_ratio_pct"].round(1).astype(str) + "%",
+                text=region_agg["paid_to_billed_pct"].round(1).astype(str) + "%",
                 textposition="outside",
             ),
             row=1,
@@ -553,7 +553,7 @@ def _loss_ratio_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -
         legend={"orientation": "h", "y": -0.25},
     )
     fig.update_yaxes(tickprefix="$", row=1, col=1)
-    if has_loss_ratio:
+    if has_paid_to_billed:
         fig.update_yaxes(ticksuffix="%", range=[0, 110], row=1, col=2)
     fig.update_xaxes(tickangle=-30)
 
@@ -675,16 +675,17 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     return _fig_card(fig) + _hidden_note(df, shown)
 
 
-def _model_content(metrics_text: str | None) -> str:
+def _model_content(df: pd.DataFrame | None) -> str:
     """Return HTML content for the Model Metrics tab."""
-    if not metrics_text:
+    if df is None or df.empty:
         return '<div class="no-data">No model metrics available. Run src.model first.</div>'
 
-    lines = metrics_text.strip().splitlines()
+    cell = "padding:8px 16px;border-bottom:1px solid #eee;"
     rows_html = "".join(
-        f'<tr><td style="padding:8px 16px;border-bottom:1px solid #eee;">'
-        f"{html_mod.escape(line)}</td></tr>"
-        for line in lines
+        f'<tr><td style="{cell}">{html_mod.escape(str(measure))}</td>'
+        f'<td style="{cell}font-weight:700;">{html_mod.escape(str(result))}</td>'
+        f'<td style="{cell}color:#555;">{html_mod.escape(str(meaning))}</td></tr>'
+        for measure, result, meaning in df[["measure", "result", "meaning"]].to_numpy()
     )
 
     return f"""
@@ -692,7 +693,9 @@ def _model_content(metrics_text: str | None) -> str:
       <h3 style="margin-bottom:16px;color:#555;font-size:0.95rem;text-transform:uppercase;letter-spacing:0.05em;">
         Predictive Model — High-Cost Member Classification
       </h3>
-      <table style="width:100%;border-collapse:collapse;font-family:monospace;font-size:0.9rem;">
+      <p style="margin-bottom:16px;">A logistic regression predicts which members are in the top 10%
+      by total amount. It is tested on members it was not trained on.</p>
+      <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
         {rows_html}
       </table>
     </div>
@@ -732,27 +735,18 @@ def _get_plotly_js_tag() -> str:
 _TABS = [
     ("kpis", "📈 KPIs"),
     ("monthly", "📅 Monthly Trends"),
-    ("loss_ratio", "💰 Loss Ratio"),
+    ("paid_to_billed", "💰 Paid-to-Billed"),
     ("network", "🌐 Network"),
     ("diagnosis", "🏥 Diagnosis"),
     ("model", "🤖 Model Metrics"),
 ]
 
 
-def _read_metrics(output_dir: str) -> str | None:
-    """Return the text of ``model_metrics.txt`` in *output_dir*, or None if absent."""
-    metrics_path = os.path.join(output_dir, "model_metrics.txt")
-    if not os.path.exists(metrics_path):
-        return None
-    with open(metrics_path, encoding="utf-8") as fh:
-        return fh.read()
-
-
 # Each CSV tab: the summary it shows and the function that draws it.
 _CSV_TABS = {
     "kpis": ("kpis", _kpis_content),
     "monthly": ("monthly", _monthly_content),
-    "loss_ratio": ("loss_ratio", _loss_ratio_content),
+    "paid_to_billed": ("paid_to_billed", _paid_to_billed_content),
     "network": ("network_summary", _network_content),
     "diagnosis": ("diagnosis_summary", _diagnosis_content),
 }
@@ -769,7 +763,7 @@ def _build_tab_content(output_dir: str) -> tuple[dict[str, str], list[str]]:
             missing.append(tab_id)
         else:
             content[tab_id] = draw(df, amount)
-    content["model"] = _model_content(_read_metrics(output_dir))
+    content["model"] = _model_content(_read_csv("model_metrics.csv", output_dir))
     return content, missing
 
 

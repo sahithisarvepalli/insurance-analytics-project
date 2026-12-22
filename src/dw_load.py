@@ -3,7 +3,7 @@
 The DW file (outputs/insurance_dw.duckdb) is rebuilt on every pipeline run:
   1. Dimensions  – dim_member, dim_provider, dim_date
   2. Fact table  – fact_claims
-  3. Summaries   – summary_kpis, summary_monthly, summary_loss_ratio, summary_network
+  3. Summaries   – summary_kpis, summary_monthly, summary_paid_to_billed, summary_network
 
 The rebuild is one transaction that commits only after the quality checks pass,
 so a failed run leaves the previous load untouched for readers and reports.
@@ -40,7 +40,7 @@ _DEFAULT_REPORT_DIR = "build/reports"
 _TRANSFORM_FILES = (
     "kpis.csv",
     "monthly.csv",
-    "loss_ratio.csv",
+    "paid_to_billed.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
 )
@@ -313,7 +313,7 @@ def load_summaries(dw: duckdb.DuckDBPyConnection, output_dir: str = "outputs") -
     """
     _load_summary_csv(dw, "summary_kpis", os.path.join(output_dir, "kpis.csv"))
     _load_summary_csv(dw, "summary_monthly", os.path.join(output_dir, "monthly.csv"))
-    _load_summary_csv(dw, "summary_loss_ratio", os.path.join(output_dir, "loss_ratio.csv"))
+    _load_summary_csv(dw, "summary_paid_to_billed", os.path.join(output_dir, "paid_to_billed.csv"))
     _load_summary_csv(dw, "summary_network", os.path.join(output_dir, "network_summary.csv"))
 
 

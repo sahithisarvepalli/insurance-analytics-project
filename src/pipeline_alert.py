@@ -42,8 +42,8 @@ STEP_FIXES = {
         "Reproduce locally: `python -m src.load ...` then `python -m src.transform`.",
     ],
     "Run high-cost member model": [
-        "Check the log for too few rows or a single class in the target: the model needs "
-        "both high-cost and other members to train.",
+        "Check that the load step wrote claims, members and providers: the model reads all three.",
+        "Too few high-cost members does not fail this step. The report says the model was not trained.",
     ],
     "Load DuckDB data warehouse": [
         "A warehouse quality check failed (see the checks below), or the load itself failed.",

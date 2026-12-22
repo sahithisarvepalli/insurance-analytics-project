@@ -23,9 +23,12 @@ empty, and the dashboard and run summary name what is missing:
 | Report | Needs |
 | ------ | ----- |
 | Monthly trends | `service_date` |
-| Loss ratio | `billed_amount` |
+| Paid-to-billed | `billed_amount` |
 | Network | `in_network` |
 | Diagnosis | `diagnosis_code` |
+
+Paid-to-billed is paid over billed. It is not a loss ratio, which compares claims with premiums, and no
+source has premiums.
 
 To bring a report back, map the column in `config/kaggle.yaml` or `config/clients/<client>.yaml`.
 

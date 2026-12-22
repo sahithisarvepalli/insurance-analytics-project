@@ -32,7 +32,7 @@ def _charges() -> pd.DataFrame:
             "sex": ["male", "female"] * 20,
             "bmi": 25.0,
             "children": 0,
-            "smoker": "no",
+            "smoker": ["yes", "no"] * 20,
             "region": ["northwest"] * 20 + ["southeast"] * 20,
             "charges": [100.0 + i for i in range(40)],
         }
@@ -62,14 +62,14 @@ def _admissions() -> pd.DataFrame:
             _charges(),
             "charges",
             ["KPIs", "Model_Metrics"],
-            "monthly, loss ratio, network, diagnosis",
+            "monthly, paid to billed, network, diagnosis",
         ),
         (
             "healthcare_admissions/healthcare_dataset.csv",
             _admissions(),
             "billing amount",
             ["KPIs", "Monthly", "Model_Metrics"],
-            "loss ratio, network, diagnosis",
+            "paid to billed, network, diagnosis",
         ),
     ],
 )

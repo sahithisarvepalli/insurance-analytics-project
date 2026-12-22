@@ -22,10 +22,10 @@ _RUN_DATE = "2026-12-08"
 _FILES = [
     "kpis.csv",
     "monthly.csv",
-    "loss_ratio.csv",
+    "paid_to_billed.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
-    "model_metrics.txt",
+    "model_metrics.csv",
 ]
 _TABLES = ["dim_member", "dim_provider", "dim_date", "fact_claims", "summary_kpis"]
 

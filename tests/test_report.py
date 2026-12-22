@@ -18,9 +18,9 @@ from src.report import (
     main,
     validate_diagnosis_summary,
     validate_kpis,
-    validate_loss_ratio,
     validate_monthly,
     validate_network_summary,
+    validate_paid_to_billed,
 )
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ def _make_monthly() -> pd.DataFrame:
     )
 
 
-def _make_loss_ratio() -> pd.DataFrame:
+def _make_paid_to_billed() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "member_region": ["East", "West"],
@@ -62,7 +62,7 @@ def _make_loss_ratio() -> pd.DataFrame:
             "billed_total": [6000.0, 4000.0],
             "allowed_total": [5500.0, 3500.0],
             "paid_total": [5000.0, 3000.0],
-            "loss_ratio_pct": [83.33, 75.0],
+            "paid_to_billed_pct": [83.33, 75.0],
             "allowed_ratio_pct": [91.67, 87.5],
         }
     )
@@ -130,15 +130,15 @@ def test_validate_monthly_raises_on_missing_column():
 
 
 @pytest.mark.unit
-def test_validate_loss_ratio_passes_with_required_columns():
-    validate_loss_ratio(_make_loss_ratio())  # should not raise
+def test_validate_paid_to_billed_passes_with_required_columns():
+    validate_paid_to_billed(_make_paid_to_billed())  # should not raise
 
 
 @pytest.mark.unit
-def test_validate_loss_ratio_raises_on_missing_column():
-    df = _make_loss_ratio().drop(columns=["loss_ratio_pct"])
-    with pytest.raises(ValueError, match="loss_ratio_pct"):
-        validate_loss_ratio(df)
+def test_validate_paid_to_billed_raises_on_missing_column():
+    df = _make_paid_to_billed().drop(columns=["paid_to_billed_pct"])
+    with pytest.raises(ValueError, match="paid_to_billed_pct"):
+        validate_paid_to_billed(df)
 
 
 @pytest.mark.unit
@@ -177,7 +177,7 @@ def test_report_generates_all_compliance_sheets(tmp_path, monkeypatch):
         tmp_path,
         kpis=_make_kpis(),
         monthly=_make_monthly(),
-        loss_ratio=_make_loss_ratio(),
+        paid_to_billed=_make_paid_to_billed(),
         network_summary=_make_network_summary(),
         diagnosis_summary=_make_diagnosis_summary(),
     )
@@ -187,7 +187,7 @@ def test_report_generates_all_compliance_sheets(tmp_path, monkeypatch):
     main(out_file)
 
     xl = pd.ExcelFile(out_file)
-    required_sheets = {"KPIs", "Monthly", "LossRatio", "NetworkUtilization", "DiagnosisSummary"}
+    required_sheets = {"KPIs", "Monthly", "PaidToBilled", "NetworkUtilization", "DiagnosisSummary"}
     missing = required_sheets - set(xl.sheet_names)
     assert not missing, f"Report is missing required sheets: {sorted(missing)}"
 
@@ -213,22 +213,22 @@ def test_report_kpis_sheet_columns(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
-def test_report_loss_ratio_sheet_columns(tmp_path, monkeypatch):
-    """LossRatio sheet must contain all required loss ratio compliance columns."""
-    _write_outputs(tmp_path, loss_ratio=_make_loss_ratio())
+def test_report_paid_to_billed_sheet_columns(tmp_path, monkeypatch):
+    """PaidToBilled sheet must contain all required paid-to-billed compliance columns."""
+    _write_outputs(tmp_path, paid_to_billed=_make_paid_to_billed())
     out_file = str(tmp_path / "report.xlsx")
     monkeypatch.chdir(tmp_path)
     main(out_file)
 
-    lr_df = pd.read_excel(out_file, sheet_name="LossRatio")
+    lr_df = pd.read_excel(out_file, sheet_name="PaidToBilled")
     for col in (
         "member_region",
         "in_network",
         "billed_total",
         "Total paid amount",
-        "loss_ratio_pct",
+        "paid_to_billed_pct",
     ):
-        assert col in lr_df.columns, f"LossRatio sheet missing column: {col}"
+        assert col in lr_df.columns, f"PaidToBilled sheet missing column: {col}"
 
 
 @pytest.mark.unit
@@ -258,12 +258,10 @@ def test_report_diagnosis_summary_sheet_columns(tmp_path, monkeypatch):
 
 @pytest.mark.unit
 def test_report_model_metrics_sheet_present_when_file_exists(tmp_path, monkeypatch):
-    """Model_Metrics sheet must appear when outputs/model_metrics.txt exists."""
+    """Model_Metrics sheet must appear when outputs/model_metrics.csv exists."""
     out_dir = tmp_path / "outputs"
     out_dir.mkdir(exist_ok=True)
-    (out_dir / "model_metrics.txt").write_text(
-        "LogisticRegression accuracy: 0.8542\n", encoding="utf-8"
-    )
+    (out_dir / "model_metrics.csv").write_text("measure,result,meaning\nAUC,0.95,x\n")
     out_file = str(tmp_path / "report.xlsx")
     monkeypatch.chdir(tmp_path)
     main(out_file)
@@ -299,7 +297,7 @@ def test_report_uses_custom_output_dir(tmp_path):
     custom_dir.mkdir(parents=True)
     _make_kpis().to_csv(custom_dir / "kpis.csv", index=False)
     _make_monthly().to_csv(custom_dir / "monthly.csv", index=False)
-    _make_loss_ratio().to_csv(custom_dir / "loss_ratio.csv", index=False)
+    _make_paid_to_billed().to_csv(custom_dir / "paid_to_billed.csv", index=False)
     _make_network_summary().to_csv(custom_dir / "network_summary.csv", index=False)
     _make_diagnosis_summary().to_csv(custom_dir / "diagnosis_summary.csv", index=False)
 
@@ -308,5 +306,5 @@ def test_report_uses_custom_output_dir(tmp_path):
     main(out_file, output_dir=str(custom_dir))
 
     xl = pd.ExcelFile(out_file)
-    required_sheets = {"KPIs", "Monthly", "LossRatio", "NetworkUtilization", "DiagnosisSummary"}
+    required_sheets = {"KPIs", "Monthly", "PaidToBilled", "NetworkUtilization", "DiagnosisSummary"}
     assert not required_sheets - set(xl.sheet_names)

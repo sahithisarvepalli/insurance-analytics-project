@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 from src.dw_load import run_dw_load
 from src.generate_html_report import generate_dashboard
 from src.load import load_from_client_csv
-from src.model import run_model
+from src.model import _FEATURE_QUERY, run_model
 from src.transform import run_transform
 from src.utils import get_engine
 
@@ -33,12 +33,13 @@ def _claims(**changes) -> pd.DataFrame:
     return pd.DataFrame({**columns, **changes})
 
 
-def _load(folder: Path, claims: pd.DataFrame, run_date: str = _RUN_DATE) -> None:
-    claims.to_csv(folder / "claims.csv", index=False)
+def _load(folder: Path, claims: pd.DataFrame, run_date: str = _RUN_DATE, **others) -> None:
+    files = {}
+    for role, df in {"claims": claims, **others}.items():
+        files[role] = str(folder / f"{role}.csv")
+        df.to_csv(files[role], index=False)
     config = folder / "acme.yaml"
-    config.write_text(
-        yaml.safe_dump({"client_id": "acme", "files": {"claims": str(folder / "claims.csv")}})
-    )
+    config.write_text(yaml.safe_dump({"client_id": "acme", "files": files}))
     load_from_client_csv(str(config), run_date)
 
 
@@ -51,13 +52,17 @@ def _query(sql: str) -> list:
 @pytest.mark.parametrize(
     ("extra", "model"),
     [
-        ({}, "Not trained, because the source has no member data"),
-        ({"region": ["North", "South"] * 20}, "LogisticRegression accuracy"),
-        ({"age": [None, 0, 30, 45] * 10}, "LogisticRegression"),
+        ({}, "The source has no member data"),
+        ({"region": ["North", "South"] * 20}, "Members tested"),
+        ({"age": [None, 0, 30, 45] * 10}, "Members tested"),
     ],
     ids=["no member data", "no age", "some ages missing"],
 )
-def test_required_columns_and_text_ids_are_enough(extra, model, empty_database, tmp_path):
+def test_required_columns_and_text_ids_are_enough(
+    extra, model, empty_database, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("src.model._MIN_HIGH_COST", 2)
+    monkeypatch.setattr("src.model._TEST_SHARE", 0.5)
     paid = [-50.0, *range(100, 139)]  # a reversal
     dates = ["1998-06-01", *["2025-03-01"] * 39]
     _load(tmp_path, _claims(paid_amount=paid, service_date=dates, **extra))
@@ -71,7 +76,7 @@ def test_required_columns_and_text_ids_are_enough(extra, model, empty_database, 
         (40, float(sum(paid)))
     ]
     assert _query("SELECT person_id FROM insurance.member ORDER BY 1 LIMIT 1") == [("P00",)]
-    assert (tmp_path / "out" / "model_metrics.txt").read_text().startswith(model)
+    assert (tmp_path / "out" / "model_metrics.csv").read_text().count(model) == 1
     assert model in generate_dashboard(out, "Acme")
 
 
@@ -97,3 +102,21 @@ def test_failed_load_keeps_the_previous_data(empty_database, tmp_path):
     with pytest.raises(DBAPIError):
         _load(tmp_path, too_large)
     assert _query("SELECT COUNT(*) FROM insurance.claim") == [(40,)]
+
+
+@pytest.mark.integration
+def test_member_seen_in_and_out_of_network_counts_once(empty_database, tmp_path):
+    """Two rows for one member would put the same person in training and in the test."""
+    providers = pd.DataFrame({"provider_id": ["D1", "D2"], "in_network": ["yes", "no"]})
+    claims = _claims(provider_id=["D1"] * 20 + ["D1"] * 10 + ["D2"] * 10)
+    _load(tmp_path, claims, providers=providers)
+    members = pd.read_sql(_FEATURE_QUERY, get_engine())
+    assert members["member_id"].is_unique
+    assert members["in_network"].value_counts().to_dict() == {True: 10, False: 10}
+
+
+@pytest.mark.integration
+def test_smoker_reaches_the_model(empty_database, tmp_path):
+    _load(tmp_path, _claims(smoker=["Yes", "0", None, "n"] * 10))
+    smoker = pd.read_sql(_FEATURE_QUERY, get_engine())["smoker"]
+    assert smoker.value_counts(dropna=False).to_dict() == {False: 10, True: 5, None: 5}

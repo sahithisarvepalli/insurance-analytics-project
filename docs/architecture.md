@@ -7,7 +7,7 @@ flowchart LR
     S["Source files<br/>Kaggle or client CSV"] -->|"YAML column map"| I["ingest"]
     I --> L["load.py<br/>PostgreSQL insurance schema"]
     L --> T["transform.py<br/>5 KPI CSVs"]
-    L --> M["model.py<br/>model_metrics.txt"]
+    L --> M["model.py<br/>model_metrics.csv"]
     L --> W["dw_load.py<br/>DuckDB star schema + checks"]
     T --> W
     T --> R["report.py (Excel)<br/>generate_html_report.py (HTML)"]
@@ -24,8 +24,8 @@ transform CSVs, for its summary tables.
 | ----- | -------------- | ------ | -------------- |
 | Ingest | `kaggle_ingest.py`, `client_ingest.py` | DataFrames in the pipeline schema | `PROC IMPORT` |
 | Load | `load.py` | `insurance.member`, `insurance.provider`, `insurance.claim` | `LIBNAME` + `PROC SQL` |
-| Transform | `transform.py` | `kpis`, `monthly`, `loss_ratio`, `network_summary` and `diagnosis_summary` CSVs | `PROC MEANS` / `PROC SQL` |
-| Model | `model.py` | `model_metrics.txt`: accuracy of a logistic regression that flags the top 10% of members by paid amount | `PROC LOGISTIC` |
+| Transform | `transform.py` | `kpis`, `monthly`, `paid_to_billed`, `network_summary` and `diagnosis_summary` CSVs | `PROC MEANS` / `PROC SQL` |
+| Model | `model.py` | `model_metrics.csv`: how well a logistic regression finds the top 10% of members by paid amount ([details](#the-high-cost-model)) | `PROC LOGISTIC` |
 | Warehouse | `dw_load.py` | `insurance_dw.duckdb`, `dw_quality.json` | `PROC DATASETS` |
 | Reports | `report.py`, `generate_html_report.py` | `insurance_summary.xlsx`, `dashboard.html` | `ODS EXCEL` / `ODS HTML` |
 | Site | `build_pages.py` | GitHub Pages site, see [reports.md](reports.md) | |
@@ -48,7 +48,7 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 | `dim_provider` | `insurance.provider` |
 | `dim_date` | Generated: 1990-01-01 to one year after the run date |
 | `fact_claims` | `insurance.claim` |
-| `summary_kpis`, `summary_monthly`, `summary_loss_ratio`, `summary_network` | The matching transform CSVs |
+| `summary_kpis`, `summary_monthly`, `summary_paid_to_billed`, `summary_network` | The matching transform CSVs |
 
 `run_quality_checks` in `dw_load.py` fails the load if:
 
@@ -60,6 +60,24 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 
 It also fails if the claim count or paid total in `fact_claims` or any transform CSV differs from
 PostgreSQL (`unmatched_totals`).
+
+## The high-cost model
+
+`model.py` predicts which members are in the top 10% by paid total, from age, region, network
+status and smoking. A feature the source lacks is not used.
+
+- 20% of members are held back, with a fixed seed, and every score comes from them.
+- Only 10% of members are high-cost, so both classes weigh the same in training.
+- A region with fewer than 100 training members joins the other small ones.
+- With fewer than 55 high-cost members, no model is trained: under 11 would be left to test on.
+
+Accuracy is not reported, because calling nobody high-cost is already 90% accurate. The report shows:
+
+| Measure | Meaning | Guessing gives |
+| ------- | ------- | -------------- |
+| AUC | How well the model ranks high-cost members above others | 0.5 |
+| High-cost members found | Share of high-cost members the model flags | The share of members flagged |
+| Correct flags | Share of flagged members who are high-cost | 10% |
 
 ## Client file rules
 

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS insurance.member (
   dob DATE,
   gender VARCHAR(10),
   region VARCHAR(50),
+  smoker BOOLEAN,
   effective_date DATE,
   termination_date DATE
 );

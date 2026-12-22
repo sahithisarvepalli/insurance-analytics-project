@@ -4,7 +4,7 @@ Concept: Excel Report Generation
 Description: Write data to Excel with multiple sheets using pandas.
 
 This mirrors the approach used in src/report.py, which produces a six-sheet
-workbook: KPIs, Monthly, LossRatio, NetworkUtilization, DiagnosisSummary, Model_Metrics.
+workbook: KPIs, Monthly, PaidToBilled, NetworkUtilization, DiagnosisSummary, Model_Metrics.
 """
 
 import os
@@ -37,7 +37,7 @@ def main():
     )
 
     # Sample model metrics
-    model_metrics = pd.DataFrame({"metric": ["LogisticRegression accuracy: 0.8200"]})
+    model_metrics = pd.DataFrame({"measure": ["AUC"], "result": ["0.82"]})
 
     os.makedirs("outputs", exist_ok=True)
     with pd.ExcelWriter("outputs/report.xlsx", engine="openpyxl") as writer:

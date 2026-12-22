@@ -1,21 +1,19 @@
-"""Unit tests for the helpers in src.model (no database needed)."""
+"""Unit tests for src.model (no database needed)."""
 
 from __future__ import annotations
 
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
-from src.model import (
-    _build_features,
-    _build_pipeline,
-    _fit_and_score,
-    _write_metrics,
-    run_model,
-)
+from src.model import _build_features, _build_pipeline, run_model
+
+_FEATURES = ["age", "member_region", "in_network", "smoker"]
 
 
-def _member_frame(n: int = 40) -> pd.DataFrame:
+def _member_frame(n: int = 600) -> pd.DataFrame:
+    """Return *n* members whose cost has nothing to do with their age, region, network or smoking."""
     return pd.DataFrame(
         {
             "member_id": range(n),
@@ -24,56 +22,70 @@ def _member_frame(n: int = 40) -> pd.DataFrame:
             ),
             "member_region": ["North", "South", "East", "West"] * (n // 4),
             "in_network": [True, False] * (n // 2),
+            "smoker": [True, False, False, None] * (n // 4),
             "paid_total": [float(i) for i in range(n)],
         }
     )
 
 
+def _run(members: pd.DataFrame, folder) -> pd.DataFrame:
+    with patch("src.model.get_engine"), patch("src.model.pd.read_sql", return_value=members):
+        run_model(output_dir=str(folder))
+    return pd.read_csv(folder / "model_metrics.csv", index_col="measure")
+
+
 def test_build_features_flags_top_ten_percent():
     X, y = _build_features(_member_frame(40))
-    assert list(X.columns) == ["age", "member_region", "in_network"]
+    assert list(X.columns) == _FEATURES
     assert y.sum() == 4  # paid_total 36..39 are above the 90th percentile
     assert (X["age"] >= 0).all()
 
 
 def test_pipeline_has_no_cache():
-    assert _build_pipeline(["age", "member_region", "in_network"]).memory is None
+    assert _build_pipeline(_FEATURES).memory is None
 
 
-def test_fit_and_score_uses_stratified_split_when_possible():
-    X, y = _build_features(_member_frame(40))
-    score, label = _fit_and_score(_build_pipeline(["age", "member_region", "in_network"]), X, y)
-    assert label == "LogisticRegression accuracy"
-    assert 0.0 <= score <= 1.0
+def test_useful_model_scores_high_on_members_it_has_not_seen(tmp_path):
+    members = _member_frame()
+    members["member_region"] = ["Costly" if i >= 540 else "Other" for i in range(600)]
+    with patch("src.model._MIN_CATEGORY", 10):
+        metrics = _run(members, tmp_path)
+    assert metrics["result"].to_dict() == {
+        "AUC": "1.00",
+        "High-cost members found": "100%",
+        "Correct flags": "100%",
+        "Members tested": "120",
+    }
+    assert metrics.loc["Correct flags", "meaning"].endswith("guessing gives 10%")
 
 
-def test_fit_and_score_single_class_returns_baseline():
-    X, _ = _build_features(_member_frame(8))
-    y = pd.Series([0] * len(X))
-    score, label = _fit_and_score(_build_pipeline(["age", "member_region", "in_network"]), X, y)
-    assert score == 1.0
-    assert label.startswith("LogisticRegression skipped")
+def test_useless_model_does_not_look_good(tmp_path):
+    """Accuracy would reach 90% here by flagging nobody."""
+    metrics = _run(_member_frame(), tmp_path)
+    assert float(metrics.loc["AUC", "result"]) < 0.7
+    assert int(metrics.loc["Correct flags", "result"].rstrip("%")) < 25
 
 
-def test_fit_and_score_falls_back_to_train_accuracy_with_one_rare_row():
-    X, _ = _build_features(_member_frame(8))
-    y = pd.Series([0] * (len(X) - 1) + [1])
-    score, label = _fit_and_score(_build_pipeline(["age", "member_region", "in_network"]), X, y)
-    assert label == "LogisticRegression train accuracy (fallback, no stratified split)"
-    assert 0.0 <= score <= 1.0
+def test_model_that_flags_nobody_scores_zero(tmp_path):
+    with patch("sklearn.pipeline.Pipeline.predict", return_value=[0] * 120):
+        metrics = _run(_member_frame(), tmp_path)
+    assert metrics.loc["High-cost members found", "result"] == "0%"
+    assert metrics.loc["Correct flags", "result"] == "0%"
 
 
-def test_write_metrics_format(tmp_path):
-    _write_metrics(str(tmp_path / "out"), "LogisticRegression accuracy", 0.123456)
-    text = (tmp_path / "out" / "model_metrics.txt").read_text(encoding="utf-8")
-    assert text == "LogisticRegression accuracy: 0.1235\n"
+@pytest.mark.parametrize(("members", "trained"), [(540, False), (560, True)])
+def test_too_few_high_cost_members_gives_no_scores(members, trained, tmp_path):
+    metrics = _run(_member_frame(members), tmp_path)
+    assert ("AUC" in metrics.index) is trained
+    if not trained:
+        assert metrics.loc["Model"].tolist() == ["Not trained", "Fewer than 55 high-cost members"]
 
 
-def test_run_model_writes_metrics_file(tmp_path):
-    with (
-        patch("src.model.get_engine"),
-        patch("src.model.pd.read_sql", return_value=_member_frame()),
-    ):
-        run_model(output_dir=str(tmp_path))
-    text = (tmp_path / "model_metrics.txt").read_text(encoding="utf-8")
-    assert text.startswith("LogisticRegression accuracy: ")
+def test_small_regions_share_one_group():
+    X, y = _build_features(_member_frame())
+    X = X.assign(member_region=["Big"] * 300 + [f"Small {i}" for i in range(300)])
+    model = _build_pipeline(_FEATURES).fit(X, y)
+    assert [n for n in model[0].get_feature_names_out() if "region" in n] == [
+        "cat__member_region_Big",
+        "cat__member_region_infrequent_sklearn",
+    ]

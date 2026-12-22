@@ -24,7 +24,7 @@ def test_dw_load_creates_tables_and_counts(tmp_path):
             "fact_claims",
             "summary_kpis",
             "summary_monthly",
-            "summary_loss_ratio",
+            "summary_paid_to_billed",
             "summary_network",
         }
         assert expected.issubset(tables)
@@ -66,7 +66,7 @@ def test_dw_load_with_custom_output_dir(tmp_path):
         summary_tables = {
             "summary_kpis",
             "summary_monthly",
-            "summary_loss_ratio",
+            "summary_paid_to_billed",
             "summary_network",
         }
         assert summary_tables.issubset(tables), (
