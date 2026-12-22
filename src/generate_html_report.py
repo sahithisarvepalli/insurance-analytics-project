@@ -8,11 +8,14 @@ no web server or internet connection is required to view the file.
 Charts included
 ---------------
 * **KPIs** — paid totals and claim counts by member region, split by network status.
-* **Monthly Trends** — paid totals over time, grouped by member region.
+* **Monthly Trends** — paid totals over time by member region, or for all regions
+  combined when a region has too few claims in a month.
 * **Loss Ratio** — billed / allowed / paid amounts side-by-side with loss ratio %.
 * **Network Utilization** — pie chart of in-network vs out-of-network claims.
 * **Diagnosis Summary** — top-10 ICD codes ranked by paid total.
 * **Model Metrics** — accuracy card from the predictive model run.
+
+Groups with fewer than 11 claims are never shown (see ``src/privacy.py``).
 
 Usage
 -----
@@ -33,6 +36,7 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from .paths import safe_path
+from .privacy import MIN_CLAIMS, suppress_small_groups
 
 # Use PEP 604 union types (X | Y) instead of typing.Optional
 
@@ -220,6 +224,22 @@ def _fig_card(fig: go.Figure) -> str:
     return f'<div class="card">{_fig_div(fig)}</div>'
 
 
+_ALL_HIDDEN = (
+    '<div class="no-data">Not shown: the groups here are too small to publish '
+    f"(fewer than {MIN_CLAIMS} claims).</div>"
+)
+
+
+def _hidden_note(before: pd.DataFrame, after: pd.DataFrame) -> str:
+    """Return a line saying that small groups were left out, or '' if none were."""
+    if len(after) == len(before):
+        return ""
+    return (
+        '<p style="margin-top:12px;font-size:0.78rem;color:#666;">'
+        f"Groups with fewer than {MIN_CLAIMS} claims are not shown, to protect privacy.</p>"
+    )
+
+
 # ── Chart builders ─────────────────────────────────────────────────────────────
 
 
@@ -230,7 +250,6 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
 
     paid_total = df["paid_total"].sum()
     total_claims = df["claims"].sum()
-    paid_avg = paid_total / total_claims if total_claims > 0 else 0.0
 
     metric_html = f"""
     <div class="metric-grid">
@@ -246,13 +265,17 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
       </div>
       <div class="metric-card">
         <div class="label">Avg Paid per Claim</div>
-        <div class="value">${paid_avg:,.2f}</div>
+        <div class="value">${paid_total / max(total_claims, 1):,.2f}</div>
         <div class="sub">Total paid / total claims</div>
       </div>
     </div>
     """
 
-    region_df = df.groupby("member_region")[["claims", "paid_total"]].sum().reset_index()
+    all_regions = df.groupby("member_region")[["claims", "paid_total"]].sum().reset_index()
+    region_df = suppress_small_groups(all_regions, ["member_region"])
+    if region_df.empty:
+        return metric_html + _ALL_HIDDEN
+    note = _hidden_note(all_regions, region_df)
 
     # Cap to top 10 regions by paid total so charts stay readable for datasets
     # with many distinct region values (e.g. individual hospital names).
@@ -263,8 +286,11 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
     # Normalise in_network to a canonical label so colours are consistent
     # regardless of whether the column holds bool, int, or string values.
     df = df.copy()
-    df = df[df["member_region"].isin(top_regions)]
     df["_nw_label"] = df["in_network"].map(_normalize_network)
+    all_splits = df
+    df = suppress_small_groups(all_splits, ["member_region", "_nw_label"])
+    note = note or _hidden_note(all_splits, df)
+    df = df[df["member_region"].isin(top_regions)]
     network_labels = sorted(df["_nw_label"].unique())
 
     fig = make_subplots(
@@ -310,7 +336,7 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_yaxes(tickprefix="$", row=1, col=1)
 
-    return metric_html + _fig_card(fig)
+    return metric_html + _fig_card(fig) + note
 
 
 def _monthly_content(df: pd.DataFrame | None) -> str:
@@ -326,14 +352,6 @@ def _monthly_content(df: pd.DataFrame | None) -> str:
     # [month, member_region, in_network].
     df = df.groupby(["month", "member_region"])[["paid_total", "claims"]].sum().reset_index()
 
-    fig = make_subplots(
-        rows=2,
-        cols=1,
-        shared_xaxes=True,
-        subplot_titles=("Monthly Paid Total by Region", "Monthly Claim Count by Region"),
-        vertical_spacing=0.12,
-    )
-
     df["member_region"] = df["member_region"].astype(str)
 
     # Cap to top 10 regions by total paid to keep the chart fast regardless of
@@ -342,7 +360,29 @@ def _monthly_content(df: pd.DataFrame | None) -> str:
     top_regions = (
         df.groupby("member_region")["paid_total"].sum().nlargest(_MAX_REGIONS).index.tolist()
     )
-    df = df[df["member_region"].isin(top_regions)]
+    top_df = df[df["member_region"].isin(top_regions)]
+
+    # A region's month can be a single claim, so its "total" would be one patient's
+    # bill. If any point is that small, plot all regions combined instead.
+    note = ""
+    scope = "by Region"
+    if (top_df["claims"] < MIN_CLAIMS).any():
+        scope = "for All Regions"
+        months = df.groupby("month")[["paid_total", "claims"]].sum().reset_index()
+        df = suppress_small_groups(months, ["month"]).assign(member_region="All regions")
+        if df.empty:
+            return _ALL_HIDDEN
+        note = _hidden_note(months, df)
+    else:
+        df = top_df
+
+    fig = make_subplots(
+        rows=2,
+        cols=1,
+        shared_xaxes=True,
+        subplot_titles=(f"Monthly Paid Total {scope}", f"Monthly Claim Count {scope}"),
+        vertical_spacing=0.12,
+    )
 
     regions = sorted(df["member_region"].dropna().unique())
     palette = [_BLUE, _ORANGE, _GREEN, _RED, _GREY, _LIGHT_BLUE]
@@ -384,7 +424,7 @@ def _monthly_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_yaxes(tickprefix="$", row=1, col=1)
 
-    return _fig_card(fig)
+    return _fig_card(fig) + note
 
 
 def _loss_ratio_content(df: pd.DataFrame | None) -> str:
@@ -408,6 +448,11 @@ def _loss_ratio_content(df: pd.DataFrame | None) -> str:
         )
         .reset_index()
     )
+    all_regions = region_agg
+    region_agg = suppress_small_groups(all_regions, ["member_region"])
+    if region_agg.empty:
+        return _ALL_HIDDEN
+    note = _hidden_note(all_regions, region_agg)
     top_regions = region_agg.nlargest(_MAX_REGIONS, "paid_total")["member_region"].tolist()
     region_agg = region_agg[region_agg["member_region"].isin(top_regions)]
 
@@ -490,13 +535,18 @@ def _loss_ratio_content(df: pd.DataFrame | None) -> str:
         fig.update_yaxes(ticksuffix="%", range=[0, 110], row=1, col=2)
     fig.update_xaxes(tickangle=-30)
 
-    return _fig_card(fig)
+    return _fig_card(fig) + note
 
 
 def _network_content(df: pd.DataFrame | None) -> str:
     """Return HTML content for the Network Utilization tab."""
     if df is None or df.empty:
         return '<div class="no-data">No network utilization data available.</div>'
+
+    all_networks = df
+    df = suppress_small_groups(all_networks, ["in_network"])
+    if df.empty:
+        return _ALL_HIDDEN
 
     labels = df["in_network"].map(_normalize_network)
     colors = [_network_color(lb) for lb in labels]
@@ -542,7 +592,7 @@ def _network_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_yaxes(tickprefix="$", row=1, col=2)
 
-    return _fig_card(fig)
+    return _fig_card(fig) + _hidden_note(all_networks, df)
 
 
 def _diagnosis_content(df: pd.DataFrame | None) -> str:
@@ -550,7 +600,10 @@ def _diagnosis_content(df: pd.DataFrame | None) -> str:
     if df is None or df.empty:
         return '<div class="no-data">No diagnosis data available.</div>'
 
-    top10 = df.nlargest(10, "paid_total").copy()
+    shown = suppress_small_groups(df, ["diagnosis_code"])
+    if shown.empty:
+        return _ALL_HIDDEN
+    top10 = shown.nlargest(10, "paid_total").copy()
     top10["diagnosis_code"] = top10["diagnosis_code"].astype(str)
 
     fig = make_subplots(
@@ -594,7 +647,7 @@ def _diagnosis_content(df: pd.DataFrame | None) -> str:
     )
     fig.update_xaxes(tickprefix="$", row=1, col=1)
 
-    return _fig_card(fig)
+    return _fig_card(fig) + _hidden_note(df, shown)
 
 
 def _model_content(metrics_text: str | None) -> str:

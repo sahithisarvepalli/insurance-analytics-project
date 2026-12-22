@@ -8,6 +8,7 @@
 | [orchestration.md](orchestration.md)   | Run it on a schedule: GitHub Actions and Airflow, plus the smoke test |
 | [ci.md](ci.md)                         | Know what CI checks, what blocks a merge and what does not yet       |
 | [reports.md](reports.md)               | Work on the Pages site, the service login or the local dashboard     |
+| [small-cell-suppression.md](small-cell-suppression.md) | Learn why small groups are hidden in published reports |
 
 Common commands (`make help` lists all):
 

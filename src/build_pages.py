@@ -111,7 +111,7 @@ HEALTH_WORKFLOW = "scheduled-pipeline.yml"
 
 # Source files that change how the site looks. A change to any of them gives
 # a new fingerprint, so the next run deploys even if the data is the same.
-SITE_SOURCES = ("src/build_pages.py", "src/generate_html_report.py")
+SITE_SOURCES = ("src/build_pages.py", "src/generate_html_report.py", "src/privacy.py")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

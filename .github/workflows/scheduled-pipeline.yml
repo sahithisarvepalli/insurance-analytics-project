@@ -31,6 +31,7 @@ on:
     paths:
       - "src/build_pages.py"
       - "src/generate_html_report.py"
+      - "src/privacy.py"
       - "config/clients/**"
       - ".github/workflows/scheduled-pipeline.yml"
       - ".github/workflows/client-analytics.yml"
