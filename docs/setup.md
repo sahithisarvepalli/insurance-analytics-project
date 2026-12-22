@@ -8,7 +8,7 @@ You need Docker and VS Code with the Dev Containers extension.
 2. Open the folder in VS Code and choose **Reopen in Container**. The first build takes a few minutes.
 3. Run `make pipeline-local`, then `make serve-dashboard`.
 
-The container has Python 3.11 with all dependencies, PostgreSQL 15, the pre-commit hooks and 60 sample
+The container has Python 3.11 with all dependencies, PostgreSQL 15, the pre-commit hooks and 20 sample
 claims. The database host inside it is `db`, not `localhost`.
 
 ## Without the dev container

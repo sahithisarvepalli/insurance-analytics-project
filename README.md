@@ -3,6 +3,9 @@
 [![CI](https://github.com/sahithisarvepalli/insurance-analytics-project/actions/workflows/ci-postgres.yml/badge.svg)](https://github.com/sahithisarvepalli/insurance-analytics-project/actions/workflows/ci-postgres.yml)
 [![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=coverage)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
+[![Security rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
+[![Reliability rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
+[![Maintainability rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
 
 A claims data pipeline in Python and PostgreSQL. It maps each client's file layout to one schema, loads
 it, computes KPIs, scores high-cost members, builds a checked DuckDB star schema, and publishes Excel
@@ -28,7 +31,7 @@ Stages, tables and design decisions: [docs/architecture.md](docs/architecture.md
 You need Docker and VS Code with the Dev Containers extension.
 
 1. Clone the repo, open it in VS Code and choose **Reopen in Container**. This starts PostgreSQL,
-   installs the dependencies and loads 60 sample claims.
+   installs the dependencies and loads 20 sample claims.
 2. In the container terminal:
 
    ```bash
