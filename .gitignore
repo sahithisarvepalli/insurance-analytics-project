@@ -34,6 +34,7 @@ ENV/
 outputs/
 *.xlsx
 *.csv
+!tests/fixtures/**/*.csv
 config/local*
 
 # OS

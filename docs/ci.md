@@ -5,16 +5,14 @@
 do not start it.
 
 ```
-lint ──┬── etl ──────────────┬── coverage ── sonarcloud
-       ├── client-analytics ─┘
+lint ──┬── client-analytics ── coverage ── sonarcloud
        └── airflow-smoke
 ```
 
 | Job | What it does |
 | --- | ------------ |
 | `lint` | `ruff`, `pylint`, `mypy`, `bandit`, `radon` |
-| `etl` | Loads the sample claims, then runs transform → model → Excel report |
-| `client-analytics` | Runs every stage for each client on the sample claims, including the warehouse checks. Does not deploy the site |
+| `client-analytics` | Loads each client's sample file from `tests/fixtures/clients/` through its YAML column map, then runs every stage, including the warehouse checks. Does not deploy the site |
 | `airflow-smoke` | Starts Airflow and runs the [smoke test](orchestration.md#smoke-test-does-the-setup-work) |
 | `coverage` | Runs `pytest` against PostgreSQL. Fails below 92% coverage |
 | `sonarcloud` | Sends coverage, pylint and bandit results to SonarCloud, which posts its quality gate as a separate check |

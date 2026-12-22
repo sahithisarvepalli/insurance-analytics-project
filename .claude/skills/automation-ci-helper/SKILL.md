@@ -9,7 +9,7 @@ Read the doc for the part you are changing. Update it in the same PR.
 
 | Part | Files | Doc |
 | ---- | ----- | --- |
-| CI | `.github/workflows/ci-postgres.yml`, `run-pipeline.yml` | [ci.md](../../../docs/ci.md) |
+| CI | `.github/workflows/ci-postgres.yml` | [ci.md](../../../docs/ci.md) |
 | Nightly run | `.github/workflows/scheduled-pipeline.yml`, `client-analytics.yml` | [orchestration.md](../../../docs/orchestration.md) |
 | Pages site | `client-analytics.yml`, `src/build_pages.py` | [reports.md](../../../docs/reports.md) |
 | Airflow | `airflow/` | [orchestration.md](../../../docs/orchestration.md#airflow) |
@@ -17,9 +17,8 @@ Read the doc for the part you are changing. Update it in the same PR.
 ## Where a change goes
 
 - Setup shared by jobs: `.github/actions/setup-python-env`.
-- `client-analytics.yml` runs in both CI (sample claims) and the nightly run (Kaggle data). A new
+- `client-analytics.yml` runs in both CI (sample client files) and the nightly run (Kaggle data). A new
   per-client step goes there, so CI tests it first.
-- `run-pipeline.yml` serves only the CI `etl` job.
 - A new Python package goes in the matching `requirements*.txt`; `pyproject.toml` reads those files.
 
 ## Rules
