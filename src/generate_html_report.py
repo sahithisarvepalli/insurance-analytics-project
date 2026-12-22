@@ -62,6 +62,9 @@ _GREEN = "#2E7D32"
 _RED = "#C62828"
 _GREY = "#757575"
 
+# Charts show the regions with the highest totals, so they stay readable.
+_MAX_REGIONS = 10
+
 
 def _normalize_network(value: object) -> str:
     """Return ``'In-Network'``, ``'Out-of-Network'`` or ``'Unknown'`` for any encoding."""
@@ -250,17 +253,12 @@ def _hidden_note(before: pd.DataFrame, after: pd.DataFrame) -> str:
 # ── Chart builders ─────────────────────────────────────────────────────────────
 
 
-def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
-    """Return HTML content for the KPIs tab."""
-    if df is None or df.empty:
-        return '<div class="no-data">No KPI data available.</div>'
-
+def _kpi_cards(df: pd.DataFrame, label: str, has_network: bool) -> str:
+    """Return the headline cards above the KPI charts."""
     paid_total = df["paid_total"].sum()
     total_claims = df["claims"].sum()
-    has_network = bool(df["in_network"].notna().any())
-    label = html_mod.escape(amount)
 
-    metric_html = f"""
+    return f"""
     <div class="metric-grid">
       <div class="metric-card">
         <div class="label">Total {label}</div>
@@ -280,6 +278,16 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     </div>
     """
 
+
+def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
+    """Return HTML content for the KPIs tab."""
+    if df is None or df.empty:
+        return '<div class="no-data">No KPI data available.</div>'
+
+    has_network = bool(df["in_network"].notna().any())
+    label = html_mod.escape(amount)
+    metric_html = _kpi_cards(df, label, has_network)
+
     all_regions = df.groupby("member_region")[["claims", "paid_total"]].sum().reset_index()
     region_df = suppress_small_groups(all_regions, ["member_region"])
     if region_df.empty:
@@ -288,7 +296,6 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
 
     # Cap to top 10 regions by paid total so charts stay readable for datasets
     # with many distinct region values (e.g. individual hospital names).
-    _MAX_REGIONS = 10
     top_regions = region_df.nlargest(_MAX_REGIONS, "paid_total")["member_region"].tolist()
     region_df = region_df[region_df["member_region"].isin(top_regions)]
 
@@ -369,7 +376,6 @@ def _monthly_content(df: pd.DataFrame | None, amount: str = "paid amount") -> st
 
     # Cap to top 10 regions by total paid to keep the chart fast regardless of
     # how many distinct regions (e.g. hospital names) are in the dataset.
-    _MAX_REGIONS = 10
     top_regions = (
         df.groupby("member_region")["paid_total"].sum().nlargest(_MAX_REGIONS).index.tolist()
     )
@@ -453,7 +459,6 @@ def _loss_ratio_content(df: pd.DataFrame | None, amount: str = "paid amount") ->
     # Aggregate to region level (collapse in_network) and cap to top 10 by paid_total.
     # This keeps the chart readable even when there are thousands of distinct regions
     # (e.g. individual hospital names from a healthcare admissions dataset).
-    _MAX_REGIONS = 10
     region_agg = (
         df.groupby("member_region", dropna=False)
         .agg(
