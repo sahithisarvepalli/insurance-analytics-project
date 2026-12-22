@@ -116,10 +116,11 @@ def test_all_problems_reported_together(tmp_path):
 
 
 def test_defaults_are_refused(tmp_path):
+    claims = _good_claims()
     with pytest.raises(ValueError, match="Values must come from the client's file"):
         _load(
             tmp_path,
-            _good_claims(),
+            claims,
             defaults={"claims": {"billed_amount": 0.0}},
         )
 

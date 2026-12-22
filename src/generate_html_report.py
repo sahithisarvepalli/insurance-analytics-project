@@ -77,7 +77,7 @@ def _normalize_network(value: object) -> str:
 
 
 def _network_color(label: str) -> str:
-    return {"In-Network": _BLUE, "Out-of-Network": _ORANGE}.get(label, _GREY)
+    return {"Out-of-Network": _ORANGE, "Unknown": _GREY}.get(label, _BLUE)
 
 
 # ── HTML page template ─────────────────────────────────────────────────────────
@@ -285,8 +285,8 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
         return '<div class="no-data">No KPI data available.</div>'
 
     has_network = bool(df["in_network"].notna().any())
-    label = html_mod.escape(amount)
-    metric_html = _kpi_cards(df, label, has_network)
+    amount = html_mod.escape(amount)
+    metric_html = _kpi_cards(df, amount, has_network)
 
     all_regions = df.groupby("member_region")[["claims", "paid_total"]].sum().reset_index()
     region_df = suppress_small_groups(all_regions, ["member_region"])
@@ -302,7 +302,11 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     # Normalise in_network to a canonical label so colours are consistent
     # regardless of whether the column holds bool, int, or string values.
     df = df.copy()
-    df["_nw_label"] = df["in_network"].map(_normalize_network) if has_network else "All claims"
+    df["_nw_label"] = "All claims"
+    title = f"Total {amount} by Region"
+    if has_network:
+        title += " & Network"
+        df["_nw_label"] = df["in_network"].map(_normalize_network)
     all_splits = df
     df = suppress_small_groups(all_splits, ["member_region", "_nw_label"])
     note = note or _hidden_note(all_splits, df)
@@ -313,7 +317,7 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
         rows=1,
         cols=2,
         subplot_titles=(
-            f"Total {label} by Region" + (" & Network" if has_network else ""),
+            title,
             "Claims Count by Region",
         ),
         horizontal_spacing=0.12,
@@ -327,7 +331,7 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
                 name=network,
                 x=by_region["member_region"],
                 y=by_region["paid_total"],
-                marker_color=_network_color(network) if has_network else _BLUE,
+                marker_color=_network_color(network),
                 showlegend=has_network,
             ),
             row=1,
