@@ -12,7 +12,6 @@ on:
       - "sonar-project.properties"
       - ".github/workflows/ci-postgres.yml"
       - ".github/workflows/client-analytics.yml"
-      - ".github/workflows/run-pipeline.yml"
       - ".github/workflows/scheduled-pipeline.yml"
       - "airflow/**"
       - ".devcontainer/docker-compose.yml"
@@ -64,20 +63,9 @@ jobs:
           radon cc src -a -nb
           radon mi src -nb
 
-  # ── JOB 2: ETL Smoke Test ────────────────────────────────────────────────────
-  etl:
-    needs: lint
-    uses: ./.github/workflows/run-pipeline.yml
-    with:
-      seed-db: true # use fixed test fixtures, not live Kaggle data
-      upload-outputs: false # CI only needs coverage/junit, not ETL outputs
-    secrets: inherit
-
-  # ── JOB 2b: Client analytics smoke test ─────────────────────────────────────
-  # Runs the full per-client analytics pipeline (load → transform → model →
-  # report) for every registered client in parallel.  This catches errors in
-  # src/ code that would only surface at client-load time (e.g. type mismatches
-  # between client CSVs and the DB schema) before they reach production.
+  # ── JOB 2: Client pipeline test ──────────────────────────────────────────────
+  # Runs every stage for each client, starting from a small CSV in that client's
+  # own layout (tests/fixtures/clients/), loaded through its YAML column map.
   client-analytics:
     needs: lint
     permissions:
@@ -88,11 +76,11 @@ jobs:
     with:
       client: "all"
       called-by-ci: true # suppress Pages deploy here; publish-pages runs after sonarcloud
-      seed-db: true # use fixed test fixtures — fast and no Kaggle creds needed in CI
+      seed-db: true # load the committed sample file; no Kaggle credentials in CI
       artifact-suffix: "-ci" # avoid 409 conflict with publish-pages-main artifacts in same run
     secrets: inherit
 
-  # ── JOB 2d: Airflow smoke test ───────────────────────────────────────────────
+  # ── JOB 2b: Airflow smoke test ───────────────────────────────────────────────
   # Starts the same Airflow stack as `make airflow-up`, next to the dev
   # container's Postgres, then checks that the DAG imports and that one real
   # task runs end to end. Catches a broken DAG, a missing package in the
@@ -135,7 +123,7 @@ jobs:
   # and re-seeds the database before running tests.
   coverage:
     runs-on: ubuntu-latest
-    needs: [etl, client-analytics]
+    needs: client-analytics
     env:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/insurdb
       PYTHONPATH: ${{ github.workspace }}

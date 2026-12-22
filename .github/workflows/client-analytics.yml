@@ -48,8 +48,8 @@ on:
         type: boolean
       seed-db:
         description: >
-          When true (default for CI), seed the DB with fixed test fixtures —
-          fast and requires no Kaggle credentials. When false (use for
+          When true (default for CI), load the client's sample CSV from
+          tests/fixtures/clients/, with no Kaggle credentials. When false (use for
           scheduled/production runs), perform a live Kaggle ingest so
           dashboards reflect real claims data.
         required: false
@@ -142,12 +142,18 @@ jobs:
         uses: ./.github/actions/setup-python-env
 
       # ── Load client data ────────────────────────────────────────────────────
-      # CI (seed-db: true):  seed with fixed 20-row fixtures — fast, no creds.
+      # CI (seed-db: true): load a 20-row file in the client's own layout, the
+      # same way a real client file is loaded.
       # Scheduled (seed-db: false): live Kaggle ingest so dashboards show
       # real claims data.
-      - name: Seed test database
+      - name: Load sample client file
         if: ${{ inputs.seed-db != false }}
-        run: python .github/scripts/seed_test_db.py
+        env:
+          CLIENT: ${{ matrix.client }}
+        run: |
+          mkdir -p "data/clients/$CLIENT"
+          cp "tests/fixtures/clients/$CLIENT.csv" "data/clients/$CLIENT/claims.csv"
+          python -m src.load --client-config "config/clients/$CLIENT.yaml"
 
       - name: Read client Kaggle dataset
         if: ${{ inputs.seed-db == false }}

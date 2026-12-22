@@ -25,7 +25,8 @@ code, a client config or the two pipeline workflows.
 > true, so the live site would show the sample claims. Run **Scheduled Pipeline** instead.
 
 **Add a client to the nightly run:** add its YAML to `config/clients/` with a `kaggle_dataset`, then add
-its ID to the `set-matrix` job and the `client` options in `client-analytics.yml`.
+its ID to the `set-matrix` job and the `client` options in `client-analytics.yml`. CI also needs a small
+made-up file in the client's layout, `tests/fixtures/clients/<client>.csv`.
 
 **Secrets** (Settings → Secrets and variables → Actions):
 

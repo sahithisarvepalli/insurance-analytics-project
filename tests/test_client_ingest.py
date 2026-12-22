@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pandas as pd
 import pytest
 import yaml
@@ -213,33 +211,3 @@ def test_load_client_data_raises_on_missing_claims(tmp_path):
     config_path = _write_config(tmp_path, cfg)
     with pytest.raises(ValueError, match="claims"):
         load_client_data(config_path)
-
-
-@pytest.mark.unit
-def test_load_client_data_real_client_a_config():
-    """Smoke test: load the Client A config and CSV (skipped if CSV not present)."""
-    config_path = os.path.join("config", "clients", "client_a.yaml")
-    if not os.path.exists(config_path):
-        pytest.skip("Client A config not present — skipping smoke test.")
-    csv_path = os.path.join("data", "clients", "client_a", "claims.csv")
-    if not os.path.exists(csv_path):
-        pytest.skip("Client A CSV not present — data is pulled at runtime, not committed.")
-    result = load_client_data(config_path)
-    assert len(result["claims"]) > 0
-    assert "paid_amount" in result["claims"].columns
-    assert "member_id" in result["claims"].columns
-
-
-@pytest.mark.unit
-def test_load_client_data_real_client_b_config():
-    """Smoke test: load the Client B config and CSV (skipped if CSV not present)."""
-    config_path = os.path.join("config", "clients", "client_b.yaml")
-    if not os.path.exists(config_path):
-        pytest.skip("Client B config not present — skipping smoke test.")
-    csv_path = os.path.join("data", "clients", "client_b", "claims.csv")
-    if not os.path.exists(csv_path):
-        pytest.skip("Client B CSV not present — data is pulled at runtime, not committed.")
-    result = load_client_data(config_path)
-    assert len(result["claims"]) > 0
-    assert "paid_amount" in result["claims"].columns
-    assert "member_id" in result["claims"].columns
