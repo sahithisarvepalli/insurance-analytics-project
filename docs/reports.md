@@ -46,12 +46,12 @@ but not the workbook; for that, run `python -m src.report`. For SQL on the wareh
 
 ## The site
 
-The [hub page](https://sahithisarvepalli.github.io/insurance-analytics-project/) has two views:
+The [hub page](https://sahithisarvepalli.github.io/insurance-analytics-project/) has two parts:
 
-- **Public:** claims, total amount and average per claim for each client, with a link to its dashboard.
+- **Clients:** claims, total amount and average per claim for each client, with a link to its dashboard.
   A banner shows if the last check failed or none has passed in 48 hours.
-- **Service login:** row counts per stage, warehouse check results and the star schema, opened with a
-  passkey.
+- **How this run was built and checked** (closed at first): row counts per stage, warehouse check results
+  and the star schema.
 
 The page reads the date of the last data check from GitHub's public API, so that date stays current
 without a new deploy.
@@ -68,13 +68,3 @@ data for all clients:
 
 To deploy anyway, run **Scheduled Pipeline** with **force-deploy** ticked. First-time setup:
 **Settings → Pages → Source → GitHub Actions**.
-
-## Service login
-
-Pages is a static host, so a passkey check in JavaScript would leave the details readable in the page
-source. The build encrypts the diagnostics instead (AES-GCM, key from PBKDF2-SHA256 with 310,000 rounds),
-and the browser decrypts them with the passkey.
-
-- The passkey is the `DIAGNOSTICS_PASSKEY` repository secret. Without it, the site has no diagnostics.
-- Use at least 12 characters, because nothing limits guesses.
-- To change it, update the secret and run **Scheduled Pipeline** with **force-deploy** ticked.

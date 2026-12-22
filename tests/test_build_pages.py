@@ -7,7 +7,7 @@ Tests verify that:
 - build_site copies only dashboards and writes an index with every client.
 - The claim-count comparison says when counts match and when they differ.
 - Client names are HTML-escaped.
-- Clients see only headline figures; diagnostics are encrypted with the passkey.
+- The page shows headline figures first and diagnostics in a closed section.
 - Command-line folders must stay inside the project folder.
 - The data fingerprint ignores timestamps but changes with data or site code.
 - The page reads the nightly runs to show the last data check.
@@ -20,7 +20,6 @@ import pathlib
 
 import pandas as pd
 import pytest
-from cryptography.exceptions import InvalidTag
 
 from src.build_pages import (
     QA_FILE,
@@ -32,8 +31,6 @@ from src.build_pages import (
     check_results,
     collect_stats,
     compute_fingerprint,
-    decrypt_diagnostics,
-    encrypt_diagnostics,
     gather_clients,
     main,
 )
@@ -134,17 +131,14 @@ def test_build_site_publishes_only_html(tmp_path):
         str(tmp_path / "art"),
         str(pages),
         run=RunInfo(repo="me/repo", run_id="99", run_number="7"),
-        passkey=_PASSKEY,
     )
 
     published = sorted(str(p.relative_to(pages)) for p in pages.rglob("*") if p.is_file())
     assert published == ["client_a/dashboard.html", "index.html"]
     index = (pages / "index.html").read_text()
     assert 'href="client_a/dashboard.html"' in index
-    assert "actions/runs/99" not in index  # run link is service-only
-    diagnostics = decrypt_diagnostics(_diag_blob(index), _PASSKEY)
-    assert "https://github.com/me/repo/actions/runs/99" in diagnostics
-    assert "Workflow run #7" in diagnostics
+    assert "https://github.com/me/repo/actions/runs/99" in index
+    assert "Workflow run #7" in index
 
 
 def test_count_compare_match_and_differ():
@@ -184,9 +178,6 @@ def test_main_site_builds_inside_project(tmp_path, monkeypatch):
     assert (tmp_path / "pages" / "index.html").exists()
 
 
-_PASSKEY = "test-service-passkey"
-
-
 def _client(**overrides):
     client = {
         "client": "client_a",
@@ -200,49 +191,20 @@ def _client(**overrides):
     return client
 
 
-def _diag_blob(html: str) -> dict:
-    raw = html.split('<script type="application/json" id="diag-data">', 1)[1]
-    return json.loads(raw.split("</script>", 1)[0])
+def test_index_shows_figures_then_a_closed_diagnostics_section():
+    figures, diagnostics = build_index_html([_client()]).split('<details id="diagnostics">')
 
-
-def test_client_view_shows_only_figures():
-    html = build_index_html([_client()], passkey=_PASSKEY)
-
-    assert "$150.50" in html
-    assert "$7.53" in html  # 150.5 / 20
-    assert 'href="client_a/dashboard.html"' in html
-    for hidden in ("fact_claims", "Postgres", "data checks", "counts match", "under review"):
-        assert hidden not in html
+    assert "$150.50" in figures
+    assert "$7.53" in figures  # 150.5 / 20
+    assert 'href="client_a/dashboard.html"' in figures
+    assert "under review" not in figures
+    assert "counts match" in diagnostics
+    assert "11 of 11 passed" in diagnostics
 
 
 def test_client_view_flags_failed_checks():
     client = _client(quality={"checks": dict(_GOOD_CHECKS, missing_member_refs=2)})
     assert "under review" in build_index_html([client])
-
-
-def test_diagnostics_open_only_with_the_passkey():
-    blob = _diag_blob(build_index_html([_client()], passkey=_PASSKEY))
-    diagnostics = decrypt_diagnostics(blob, _PASSKEY)
-
-    assert "fact_claims" in diagnostics
-    assert "counts match" in diagnostics
-    assert "11 of 11 passed" in diagnostics
-    with pytest.raises(InvalidTag):
-        decrypt_diagnostics(blob, "wrong-passkey")
-
-
-def test_no_passkey_means_no_diagnostics_at_all():
-    html = build_index_html([_client()])
-    assert "Service login" not in html
-    assert "diag-data" not in html
-    assert "fact_claims" not in html
-
-
-def test_encrypt_uses_fresh_salt_each_time():
-    a = encrypt_diagnostics("x", _PASSKEY)
-    b = encrypt_diagnostics("x", _PASSKEY)
-    assert a["salt"] != b["salt"]
-    assert a["data"] != b["data"]
 
 
 def test_run_info_from_env(monkeypatch):

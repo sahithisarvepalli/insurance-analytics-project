@@ -33,7 +33,6 @@ made-up file in the client's layout, `tests/fixtures/clients/<client>.csv`.
 | Secret | Used for |
 | ------ | -------- |
 | `KAGGLE_USERNAME`, `KAGGLE_KEY` | Kaggle download |
-| `DIAGNOSTICS_PASSKEY` | Encrypting the diagnostics on the Pages site |
 | `SONAR_TOKEN` | SonarCloud analysis in CI |
 
 GitHub disables schedules in a public repo after 60 days without activity. If the site says its figures
