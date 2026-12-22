@@ -1,64 +1,108 @@
 # Setup
 
-You need Docker, VS Code with the Dev Containers extension, and a Kaggle API token.
-
 ## Dev container (recommended)
 
-1. On Windows, clone into the WSL filesystem (`~/projects/...`), not `/mnt/c/...`. Or use
-   **Dev Containers: Clone Repository in Container Volume** and skip the clone.
-2. Open the folder and choose **Reopen in Container**. The first build takes a few minutes.
-3. Set `KAGGLE_USERNAME` and `KAGGLE_KEY` (or put `kaggle.json` in `~/.kaggle/`).
-4. Run `make kaggle-load`, then `make pipeline-local`.
+You need Docker and VS Code with the Dev Containers extension.
 
-The container gives you Python 3.11 with all dependencies baked into the image, PostgreSQL 15 as
-the `db` service, pre-commit hooks and the schema. Inside the container the database host is `db`,
-not `localhost`: `DATABASE_URL=postgresql://postgres:postgres@db:5432/insurdb`.
+1. Clone the repo. On Windows, clone into the WSL filesystem (`~/projects/...`), not `/mnt/c/...`.
+2. Open the folder in VS Code and choose **Reopen in Container**. The first build takes a few minutes.
+3. Run `make pipeline-local`, then `make serve-dashboard`.
+
+The container has Python 3.11 with all dependencies, PostgreSQL 15, the pre-commit hooks and 60 sample
+claims. The database host inside it is `db`, not `localhost`.
 
 ## Without the dev container
 
+You need Python 3.11, Docker and `make`.
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e .[dev,dashboard]
+make install
 
 docker run -d --name insurdb -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=insurdb -p 5432:5432 postgres:15
-cp .env.example .env    # sets DATABASE_URL for localhost
+cp .env.example .env
+set -a; source .env; set +a                # the code does not read .env by itself
 
-make db-init && make kaggle-load && make pipeline-local
+python .github/scripts/seed_test_db.py     # sample claims
+make pipeline-local
 ```
 
-If `DATABASE_URL` is not set, the code builds it from `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS` and
-`DB_NAME` (defaults: `localhost`, `5432`, `postgres`, `postgres`, `insurdb`).
+Without `DATABASE_URL`, the code uses `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS` and `DB_NAME`, then the
+defaults in `config/db.yaml`. `make db-init` and `make db-reset` need `psql` and a `DATABASE_URL` that
+starts with `postgresql://`, not `postgresql+psycopg2://`.
+
+## Load data
+
+Every load replaces all data in the `insurance` schema.
+
+**Kaggle.** Set `KAGGLE_USERNAME` and `KAGGLE_KEY`, or put `kaggle.json` in `~/.kaggle/`. The download
+is cached in `data/kaggle/`, so later loads need no credentials.
+
+```bash
+make kaggle-load     # 1,338 claims
+make pipeline-local
+```
+
+**All clients**, using the same Kaggle datasets as the live site:
+
+```bash
+make pipeline-all    # writes outputs/client_a/ and outputs/client_b/
+```
+
+**A client CSV.** Save it at the path in the client's YAML, for example `data/clients/client_b/claims.csv`:
+
+```bash
+make pipeline-client CLIENT_CONFIG=config/clients/client_b.yaml CLIENT_ID=client_b CLIENT_NAME="MedTrust Group"
+```
+
+For a new layout, copy a file in `config/clients/` and change `column_map`. Check the
+[client file rules](architecture.md#client-file-rules) and [known limits](architecture.md#known-limits)
+first.
+
+## Rerun a past date
+
+Ages, age bands and the date dimension use the run date, which is today by default. To rebuild a past
+day's files:
+
+```bash
+RUN_DATE=2026-12-08 make pipeline-local    # or --run-date 2026-12-08 on one stage
+```
+
+For Kaggle data, set the same `RUN_DATE` on `make kaggle-load`, which turns ages into birth dates.
+
+## Tests
+
+```bash
+make test                         # all tests; fails below 92% coverage
+pytest tests/integration -v       # warehouse tests only
+```
+
+Lint and type checks: [ci.md](ci.md#run-the-checks-locally).
 
 ## Dependencies
 
 `pyproject.toml` reads the requirement files, so `pip install -e .[extra]` and `pip install -r` match.
 
-| File                         | Extra         | For                                       |
-| ---------------------------- | ------------- | ----------------------------------------- |
-| `requirements.txt`           | core          | The pipeline in `src/`                    |
-| `requirements-dev.txt`       | `[dev]`       | pytest, linters, pre-commit, Jupyter kernel |
-| `requirements-dashboard.txt` | `[dashboard]` | plotly for the HTML dashboard             |
-| `requirements-notebooks.txt` | `[notebooks]` | JupyterLab (`make run-jupyterlab`)        |
-
-## Tests
-
-```bash
-make test                         # all tests with coverage, needs PostgreSQL
-pytest tests/integration -v       # warehouse tests only
-```
+| File | Extra | For |
+| ---- | ----- | --- |
+| `requirements.txt` | core | The pipeline in `src/` |
+| `requirements-dev.txt` | `[dev]` | pytest, linters, pre-commit, notebook kernel |
+| `requirements-dashboard.txt` | `[dashboard]` | plotly, for the HTML dashboard |
+| `requirements-notebooks.txt` | `[notebooks]` | JupyterLab (`make run-jupyterlab`) |
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | ------- | --- |
-| Container start fails with "unexpected end of parent stream" | Host `~/.gitconfig` is a directory. `.devcontainer/pre-init.sh` replaces it with a file before each start; if it still fails, run `rm -rf ~/.gitconfig && touch ~/.gitconfig` on the host and rebuild. |
-| Rebuild fails with exit code 1 on WSL | Repo is on `/mnt/c`, or WSL integration is off in Docker Desktop (Settings → Resources → WSL Integration). Move the repo or use a container volume, then **Clean Up Dev Containers** and rebuild. |
-| "DB initialization failed" on first build | PostgreSQL was not ready yet. Run `make setup` once inside the container. |
-| Every file shows as changed in git | Line endings or file modes. Run `git config core.autocrlf input` and `git config core.fileMode false`. |
-| Connection refused | Check `echo $DATABASE_URL` and `pg_isready -h db` (or `-h localhost` outside the container). |
-| Dashboard is empty | Run `make pipeline-local`; it reads the CSVs in `outputs/`. |
+| Container start fails with "unexpected end of parent stream" | `~/.gitconfig` on the host is a directory. `.devcontainer/pre-init.sh` replaces it at each start. If it still fails, delete it, create an empty file and rebuild. |
+| Rebuild fails with exit code 1 on WSL | Move the repo out of `/mnt/c`, and turn on WSL integration in Docker Desktop (Settings → Resources). |
+| "Database initialization failed" on first build | PostgreSQL was not ready. In the container, run `bash .devcontainer/init-db.sh`. |
+| `relation insurance.member does not exist` | No data is loaded. See [Load data](#load-data). |
+| Connection refused | Check `echo $DATABASE_URL` and `pg_isready -h db` (`-h localhost` outside the container). |
+| Dashboard says "Not shown" | Groups under 11 claims are hidden. Load the Kaggle data for a full dashboard. |
+| `make serve-dashboard` lists clients instead of one dashboard | `outputs/` has client folders. Open `outputs/dashboard.html` directly, or remove them. |
+| Every file shows as changed in git | `git config core.autocrlf input` and `git config core.fileMode false` |
 | Port 8888 or 8080 in use | `jupyter lab --port=8890`, or change the host port in `airflow/docker-compose-airflow.yml`. |
-| Disk full from old images | `docker system prune --volumes` on the host. |
 
-The SonarQube MCP server in `.vscode/mcp.json` runs through `docker run`, so Docker must be
-reachable from where VS Code runs it. It asks for a SonarQube Cloud user token on first start.
+The SonarQube MCP server in `.vscode/mcp.json` runs through `docker run`, so VS Code must be able to
+reach Docker. It asks for a SonarQube Cloud user token on first start.

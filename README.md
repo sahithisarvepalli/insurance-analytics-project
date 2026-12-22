@@ -1,66 +1,75 @@
 # Insurance Analytics
 
 [![CI](https://github.com/sahithisarvepalli/insurance-analytics-project/actions/workflows/ci-postgres.yml/badge.svg)](https://github.com/sahithisarvepalli/insurance-analytics-project/actions/workflows/ci-postgres.yml)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=coverage)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/release/python-3110/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A claims data pipeline in Python and PostgreSQL. It maps each client's file layout to one schema, loads
-it, computes KPIs, scores high-cost members, builds a DuckDB star schema with data checks, and
-publishes Excel and HTML reports.
+it, computes KPIs, scores high-cost members, builds a checked DuckDB star schema, and publishes Excel
+and HTML reports.
 
-**Live reports:** [sahithisarvepalli.github.io/insurance-analytics-project](https://sahithisarvepalli.github.io/insurance-analytics-project/)
+**Live reports:** [sahithisarvepalli.github.io/insurance-analytics-project](https://sahithisarvepalli.github.io/insurance-analytics-project/),
+built from public Kaggle data, not real client data.
 
-Why it exists, what is built, and the roadmap: [docs/vision.md](docs/vision.md).
-
-## Pipeline
+## How it works
 
 ```
-ingest (per-client YAML mapping) → load (PostgreSQL) → [transform, model] → DuckDB star schema → reports
+source CSV → PostgreSQL → KPIs + model → DuckDB star schema → Excel, HTML dashboard, Pages site
 ```
 
-| Stage     | Module                                   | SAS equivalent           |
-| --------- | ---------------------------------------- | ------------------------ |
-| Ingest    | `kaggle_ingest.py`, `client_ingest.py`   | `PROC IMPORT`            |
-| Load      | `load.py`                                | `LIBNAME` + `PROC SQL`   |
-| Transform | `transform.py`                           | `PROC MEANS` / `PROC SQL`|
-| Model     | `model.py`                               | `PROC LOGISTIC`          |
-| Warehouse | `dw_load.py`                             | `PROC DATASETS`          |
-| Reports   | `report.py`, `generate_html_report.py`   | `ODS Excel` / `ODS HTML` |
+- Each stage is a separate command, `python -m src.<stage>`.
+- A new client layout is a YAML column map in `config/clients/`, not new code.
+- GitHub Actions runs the pipeline every night, once per client. An Airflow DAG runs it locally.
 
-It runs daily on GitHub Actions, once per client, and also as an Airflow DAG.
+Stages, tables and design decisions: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
-Open the repo in VS Code and choose **Reopen in Container**. PostgreSQL and all dependencies are set
-up for you. Then:
+You need Docker and VS Code with the Dev Containers extension.
 
-```bash
-make kaggle-load     # needs KAGGLE_USERNAME and KAGGLE_KEY
-make pipeline-local  # transform → model → warehouse → dashboard
-make test
-```
+1. Clone the repo, open it in VS Code and choose **Reopen in Container**. This starts PostgreSQL,
+   installs the dependencies and loads 60 sample claims.
+2. In the container terminal:
 
-To rebuild the files for a past day, give the run date. Ages, age bands and the date dimension are
-worked out on that date, not on today's, so the rerun matches the original:
+   ```bash
+   make pipeline-local    # KPIs → model → warehouse → outputs/dashboard.html
+   make serve-dashboard   # http://localhost:8000
+   ```
 
-```bash
-RUN_DATE=2026-12-08 make pipeline-local   # or --run-date 2026-12-08 on any step
-```
+The sample is small, so the dashboard hides some groups to protect privacy. For the full 1,338-claim
+Kaggle dataset, set `KAGGLE_USERNAME` and `KAGGLE_KEY`, then run `make kaggle-load` and
+`make pipeline-local` again.
 
-Airflow sets `RUN_DATE` to each run's logical date. Without it, the run date is today.
-
-Running without the dev container, on WSL, or with Airflow: see [docs/setup.md](docs/setup.md).
+`make help` lists every command. To run without the dev container, see [docs/setup.md](docs/setup.md).
 
 ## Documentation
 
-Developer docs live in [docs/](docs/README.md): architecture and design decisions, setup and
-gotchas, orchestration and the Airflow smoke test, CI quality gates, and the reports site.
+| Doc | Covers |
+| --- | ------ |
+| [setup.md](docs/setup.md) | Local install, your own CSV, reruns for a past date, tests, troubleshooting |
+| [architecture.md](docs/architecture.md) | Stages, tables, client file rules, design decisions, known limits |
+| [orchestration.md](docs/orchestration.md) | The nightly GitHub Actions run and the Airflow DAG |
+| [reports.md](docs/reports.md) | Report outputs, the Pages site and its service login |
+| [small-cell-suppression.md](docs/small-cell-suppression.md) | Why small groups are hidden in published reports |
+| [ci.md](docs/ci.md) | CI jobs, what blocks a build, releases |
+| [vision.md](docs/vision.md) | Why the project exists and what comes next |
+
+## Repository layout
+
+```
+src/            pipeline stages; sql/ holds the PostgreSQL and DuckDB tables
+config/         database and Kaggle config; clients/ holds the client column maps
+tests/          pytest; integration/ tests the warehouse load
+airflow/        DAG and Docker setup for local Airflow
+.github/        workflows, composite actions, helper scripts
+.devcontainer/  dev container: Python 3.11 and PostgreSQL 15
+scripts/        sample data generator, local dashboard server
+notebooks/      SQL and pandas exploration
+examples/       standalone Python scripts and SAS ↔ pandas comparisons
+```
+
+`data/` and `outputs/` are created at run time and never committed.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE)

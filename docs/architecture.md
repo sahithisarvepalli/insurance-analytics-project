@@ -15,66 +15,84 @@ flowchart LR
     R --> P["build_pages.py<br/>GitHub Pages site"]
 ```
 
-Transform and model both read PostgreSQL and can run in parallel. The warehouse load needs the
-transform CSVs for its summary tables.
+Transform and model both read PostgreSQL and can run in parallel. The warehouse load also needs the
+transform CSVs, for its summary tables.
 
 ## Stages
 
-| Stage     | Code                                     | Output                                                       |
-| --------- | ---------------------------------------- | ------------------------------------------------------------ |
-| Ingest    | `kaggle_ingest.py`, `client_ingest.py`   | DataFrames in the pipeline schema                            |
-| Load      | `load.py`                                | `insurance.member`, `insurance.provider`, `insurance.claim`  |
-| Transform | `transform.py`                           | `kpis`, `monthly`, `loss_ratio`, `network_summary`, `diagnosis_summary` CSVs |
-| Model     | `model.py`                               | Logistic regression; high cost = top 10% of paid total       |
-| Warehouse | `dw_load.py`                             | `insurance_dw.duckdb`, `build/reports/dw_quality.json`       |
-| Reports   | `report.py`, `generate_html_report.py`   | `insurance_summary.xlsx`, `dashboard.html`                   |
-| Site      | `build_pages.py`                         | Pages hub, see [reports.md](reports.md)                      |
+| Stage | Code in `src/` | Output | SAS equivalent |
+| ----- | -------------- | ------ | -------------- |
+| Ingest | `kaggle_ingest.py`, `client_ingest.py` | DataFrames in the pipeline schema | `PROC IMPORT` |
+| Load | `load.py` | `insurance.member`, `insurance.provider`, `insurance.claim` | `LIBNAME` + `PROC SQL` |
+| Transform | `transform.py` | `kpis`, `monthly`, `loss_ratio`, `network_summary` and `diagnosis_summary` CSVs | `PROC MEANS` / `PROC SQL` |
+| Model | `model.py` | `model_metrics.txt`: accuracy of a logistic regression that flags the top 10% of members by paid amount | `PROC LOGISTIC` |
+| Warehouse | `dw_load.py` | `insurance_dw.duckdb`, `dw_quality.json` | `PROC DATASETS` |
+| Reports | `report.py`, `generate_html_report.py` | `insurance_summary.xlsx`, `dashboard.html` | `ODS EXCEL` / `ODS HTML` |
+| Site | `build_pages.py` | GitHub Pages site, see [reports.md](reports.md) | |
 
-Shared helpers (DB engine, config loading) are in `utils.py`; output paths are in `paths.py`.
+Shared code: `utils.py` (database connection), `run_date.py` (the run date), `paths.py` (keeps
+command-line paths inside the repo), `privacy.py` ([small cell suppression](small-cell-suppression.md)).
 
 ## Tables
 
-**PostgreSQL (`insurance` schema)**, DDL in [`src/sql/ddl_create_tables.sql`](../src/sql/ddl_create_tables.sql):
-`member`, `provider`, `claim`. Claims reference members and providers through surrogate keys that
-`load.py` assigns.
+**PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `provider` and
+`claim`. Text member and provider IDs are replaced with integer keys on load.
 
-**DuckDB warehouse**, DDL in [`src/sql/ddl_dw.sql`](../src/sql/ddl_dw.sql):
+**DuckDB** ([DDL](../src/sql/ddl_dw.sql)):
 
-| Table                | Type      | Source                                         |
-| -------------------- | --------- | ---------------------------------------------- |
-| `dim_member`         | Dimension | `insurance.member` plus derived `age_band`     |
-| `dim_provider`       | Dimension | `insurance.provider`                           |
-| `dim_date`           | Dimension | Generated calendar                             |
-| `fact_claims`        | Fact      | `insurance.claim`                              |
-| `summary_*`          | Summary   | The transform CSVs                             |
+| Table | Source |
+| ----- | ------ |
+| `dim_member` | `insurance.member`, plus `age_band` |
+| `dim_provider` | `insurance.provider` |
+| `dim_date` | Generated: 2010-01-01 to one year after the run date |
+| `fact_claims` | `insurance.claim` |
+| `summary_kpis`, `summary_monthly`, `summary_loss_ratio`, `summary_network` | The matching transform CSVs |
 
-`run_quality_checks` then fails the load if a dimension is empty, a `claim_id` repeats, a fact row
-has no matching member, provider or date, or a key is NULL.
+`run_quality_checks` in `dw_load.py` fails the load if:
+
+- `dim_member`, `dim_date` or `fact_claims` is empty
+- a `claim_id` repeats
+- a claim has no matching member, provider or date
+- a dimension key is NULL
+
+## Client file rules
+
+`client_ingest.py` checks each client CSV after renaming its columns. A file that breaks a rule stops
+the load with an error naming the client, the file and each column.
+
+| Rule | Detail |
+| ---- | ------ |
+| Required claim columns | `member_id`, `provider_id`, `service_date`, `diagnosis_code`, `procedure_code`, `paid_amount`. No blanks, and no defaults allowed in the YAML |
+| No unknown columns | Map each extra column, or list it under `ignore_columns` |
+| Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
+| Code width | Diagnosis and procedure codes over 8 characters are refused, not cut |
+
+Members and providers are derived from the claims file when a client sends no separate files.
 
 ## Design decisions
 
 | Decision | Why |
 | -------- | --- |
-| Per-client YAML column maps (`config/clients/`, `config/kaggle.yaml`) | A new client layout is a config change, not a code change |
-| Light transform before load, the rest after (EtLT) | Only rows that fit the schema reach PostgreSQL; aggregation runs on loaded data |
-| PostgreSQL for the operational store, DuckDB for analytics | Relational integrity on load; fast columnar queries for reporting |
-| One job per stage, each a `python -m src.<stage>` CLI | Each stage can be rerun, tested and scheduled on its own |
-| Warehouse reload is one transaction; checks run before commit | A failed load or failed check rolls back, so reports keep reading the last good load |
-| Static Pages site, diagnostics encrypted in the page | Free hosting with no server; see [reports.md](reports.md) |
-| Airflow tasks run in a separate Python venv | Airflow 2.10 needs SQLAlchemy 1.4; the pipeline needs 2.x |
+| Column maps in YAML | A new client layout is a config change, not a code change |
+| Light mapping before load, aggregation after (EtLT) | Only rows that fit the schema reach PostgreSQL |
+| PostgreSQL for loading, DuckDB for analytics | Foreign keys on load, fast columnar queries for reporting |
+| One command per stage | Each stage can be rerun, tested and scheduled alone |
+| Warehouse reload is one transaction, checked before commit | A failed load rolls back, and reports keep reading the last good one |
+| One run date for every stage | Rerunning a past day gives the same ages and age bands |
 
 ## Known limits
 
-These are open on purpose and tracked as future work:
+- **Client files need numeric member IDs** unless a members file is supplied. IDs such as `P01` in a
+  claims-only file fail on insert, because `person_id` is a BIGINT.
+- **Client files need an age or date of birth.** Without one the load works but the model step fails on
+  missing ages. `client_a.yaml` maps neither.
+- **The PostgreSQL load is not atomic.** `load.py` drops and recreates the schema, then inserts in
+  separate transactions. A failed insert leaves tables empty or part-loaded.
+- **Kaggle files are not checked for layout changes.** Missing columns get defaults: service date
+  2023-01-01, diagnosis Z00, procedure 99213.
+- **No reconciliation gate.** Row counts per stage are shown on the diagnostics page but do not stop
+  a run.
+- **No history.** Each run is a full refresh, so `dim_member` holds only the latest values.
+- **Age is days // 365.** Ignoring leap days makes a member a year older a few days early.
 
-- **Full refresh.** `load.py` drops and recreates the `insurance` schema on every run, then inserts.
-  The drop and the inserts are separate transactions, so a failed insert leaves the tables empty.
-- **Age is whole days // 365**, which ignores leap days, so a member counts a year older a few days
-  before their birthday. Ages are worked out on the run date (`--run-date` or `RUN_DATE`), so reruns match.
-- **No schema-drift check on Kaggle data.** Client files are checked against a contract in
-  `client_ingest.py` and fail on a missing, extra or wrongly typed column. The Kaggle path still fills
-  missing columns from `_SCHEMA_DEFAULTS` (service date 2023-01-01, diagnosis Z00, procedure 99213).
-- **No end-to-end reconciliation gate.** Row counts per stage are shown on the diagnostics page but
-  do not stop the pipeline.
-- **No history.** `dim_member` is overwritten (no SCD type 2) and late-arriving claims are only
-  picked up by the next full refresh.
+Planned fixes: [vision.md](vision.md#roadmap).
