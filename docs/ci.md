@@ -22,8 +22,7 @@ Raise the coverage floor as coverage grows. Do not lower it to get a PR through.
 
 ```bash
 make format                               # fix formatting and simple lint errors
-make lint quality test                    # ruff, pylint, bandit, radon, pytest
-mypy src
+make check                                # ruff, pylint, mypy, pytest, bandit, radon
 ```
 
 Pre-commit runs gitleaks, ruff, bandit, docformatter and basic file checks on each commit.
@@ -32,8 +31,6 @@ Pre-commit runs gitleaks, ruff, bandit, docformatter and basic file checks on ea
 
 - **Checks do not block a merge.** The `main` ruleset has no required status checks. CI runs on every PR,
   so `lint`, `coverage` and `airflow-smoke` can be required.
-- **`make check` fails.** It uses `mypy --strict`, which reports errors that CI's plain `mypy src` does
-  not. Use the commands above.
 - **`pylint` covers `src/` only.** `tests/` is checked by ruff alone.
 
 ## Actions and permissions

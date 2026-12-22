@@ -41,7 +41,7 @@ Read the doc for the part you are changing. Update it in the same PR.
 | Failure | Do this |
 | ------- | ------- |
 | `ruff format --check` | `make format` |
-| `mypy` | Run `mypy src`. `make check-types` adds `--strict`, which CI does not use and which fails |
+| `mypy` | `make check-types` |
 | `pylint` or `bandit` | `make lint quality`. Fix the code before adding a disable comment |
 | Coverage below 92% | Add tests for the uncovered lines `make test` prints |
 | `client-analytics` | Seed the database, then run the failing `python -m src.<stage>` locally |

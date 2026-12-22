@@ -25,8 +25,8 @@ and claims, all in one transaction. So:
 
 1. Edit `src/sql/ddl_create_tables.sql`. Do not put a `;` inside a comment or string: `load.py` splits
    the file on it.
-2. `src/load.py`: for a text column, add its width to `_CODE_LIMITS` (too long is an error) or
-   `_VARCHAR_LIMITS` (too long is cut).
+2. `src/load.py`: for a text column, add its width to `_WIDTHS`. A longer value
+   is an error.
 3. `src/client_ingest.py`: add it to `_REQUIRED` or `_OPTIONAL`, or client files that contain it are
    rejected.
 4. If a source lacks it, leave it empty. Never add a default value.

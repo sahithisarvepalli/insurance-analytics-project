@@ -92,7 +92,7 @@ the load with an error naming the client, the file and each column.
 | Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
 | Date range | `service_date` must fall between 1990-01-01 and one year after the run date |
 | No repeated claims | If the file has a `claim_id`, no two rows may share one |
-| Code width | Diagnosis and procedure codes over 8 characters are refused, not cut |
+| Text width | A value longer than its column, such as a code over 8 characters or a region over 50, is refused, not cut |
 
 Members and providers are derived from the claims file when a client sends no separate files.
 

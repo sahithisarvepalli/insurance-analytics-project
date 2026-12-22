@@ -1,14 +1,9 @@
 # Insurance Analytics
 
 [![CI](https://github.com/sahithisarvepalli/insurance-analytics-project/actions/workflows/ci-postgres.yml/badge.svg)](https://github.com/sahithisarvepalli/insurance-analytics-project/actions/workflows/ci-postgres.yml)
-[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=coverage)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Security rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Reliability rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
-[![Maintainability rating](https://sonarcloud.io/api/project_badges/measure?project=sahithisarvepalli_insurance-analytics-project&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=sahithisarvepalli_insurance-analytics-project)
 
 A claims data pipeline in Python and PostgreSQL. It maps each client's file layout to one schema, loads
-it, computes KPIs, scores high-cost members, builds a checked DuckDB star schema, and publishes Excel
+it, computes KPIs, tests a model that predicts high-cost members, builds a checked DuckDB star schema, and publishes Excel
 and HTML reports.
 
 **Live reports:** [sahithisarvepalli.github.io/insurance-analytics-project](https://sahithisarvepalli.github.io/insurance-analytics-project/),
@@ -52,7 +47,7 @@ Kaggle dataset, set `KAGGLE_USERNAME` and `KAGGLE_KEY`, then run `make kaggle-lo
 | [setup.md](docs/setup.md) | Local install, your own CSV, reruns for a past date, tests, troubleshooting |
 | [architecture.md](docs/architecture.md) | Stages, tables, client file rules, design decisions, known limits |
 | [orchestration.md](docs/orchestration.md) | The nightly GitHub Actions run and the Airflow DAG |
-| [reports.md](docs/reports.md) | Report outputs, the Pages site and its service login |
+| [reports.md](docs/reports.md) | Report outputs, missing columns, the Pages site |
 | [small-cell-suppression.md](docs/small-cell-suppression.md) | Why small groups are hidden in published reports |
 | [ci.md](docs/ci.md) | CI jobs, what blocks a build, releases |
 | [vision.md](docs/vision.md) | Why the project exists and what comes next |
@@ -66,9 +61,8 @@ tests/          pytest; integration/ tests the warehouse load
 airflow/        DAG and Docker setup for local Airflow
 .github/        workflows, composite actions, helper scripts
 .devcontainer/  dev container: Python 3.11 and PostgreSQL 15
-scripts/        sample data generator, local dashboard server
-notebooks/      SQL and pandas exploration
-examples/       standalone Python scripts and SAS ↔ pandas comparisons
+scripts/        local dashboard server
+notebooks/      sample SQL for the warehouse
 ```
 
 `data/` and `outputs/` are created at run time and never committed.

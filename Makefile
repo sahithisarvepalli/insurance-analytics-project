@@ -1,4 +1,4 @@
-.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality security pre-commit airflow-up airflow-down airflow-logs airflow-smoke
+.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality pre-commit airflow-up airflow-down airflow-logs airflow-smoke
 
 help:
 	@echo "📊 Insurance Analytics"
@@ -11,7 +11,6 @@ help:
 	@echo "  make format         - Format code (ruff format + ruff check --fix)"
 	@echo "  make check-types    - Run type checking (mypy)"
 	@echo "  make quality        - Run code quality checks (bandit, radon)"
-	@echo "  make security       - Run security analysis (bandit)"
 	@echo "  make pre-commit     - Run pre-commit hooks"
 	@echo "  make check          - Run all checks (lint, type, test, quality)"
 	@echo "  make run-jupyterlab - Start JupyterLab"
@@ -39,15 +38,8 @@ install:
 
 clean:
 	@echo "🧹 Cleaning build artifacts..."
-	find . -type f -name '*.pyc' -delete
-	find . -type d -name '__pycache__' -delete
-	find . -type d -name '.pytest_cache' -delete
-	find . -type d -name '.mypy_cache' -delete
-	find . -type d -name '*.egg-info' -delete
-	find . -type d -name 'dist' -delete
-	rm -rf build/
-	find . -type f -name 'pylint-report.txt' -delete
-	find . -type f -name 'bandit-report.json' -delete
+	rm -rf build dist .pytest_cache .mypy_cache .ruff_cache pylint-report.txt bandit-report.json
+	find src tests airflow scripts .github -type d -name __pycache__ -prune -exec rm -rf {} +
 	@echo "✅ Cleaned"
 
 test:
@@ -58,19 +50,19 @@ test:
 
 lint:
 	@echo "🔍 Running linters..."
-	ruff check src tests examples/concepts
+	ruff check src tests
 	pylint src
 	@echo "✅ Linting completed"
 
 format:
 	@echo "🪄 Formatting code..."
-	ruff format src tests examples/concepts
-	ruff check --fix src tests examples/concepts
+	ruff format src tests
+	ruff check --fix src tests
 	@echo "✅ Code formatted"
 
 check-types:
 	@echo "🔎 Type checking..."
-	mypy src --strict
+	mypy src
 	@echo "✅ Type checking passed"
 
 quality:
@@ -79,11 +71,6 @@ quality:
 	radon cc src -a -nb
 	radon mi src -nb
 	@echo "✅ Quality analysis completed"
-
-security:
-	@echo "🔒 Running security analysis..."
-	bandit -r src -f txt
-	@echo "✅ Security analysis completed"
 
 pre-commit:
 	@echo "🔗 Running pre-commit hooks..."

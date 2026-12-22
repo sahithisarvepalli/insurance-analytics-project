@@ -94,7 +94,7 @@ Lint and type checks: [ci.md](ci.md#run-the-checks-locally).
 
 | Symptom | Fix |
 | ------- | --- |
-| Container start fails with "unexpected end of parent stream" | `~/.gitconfig` on the host is a directory. `.devcontainer/pre-init.sh` replaces it at each start. If it still fails, delete it, create an empty file and rebuild. |
+| Container start fails with "unexpected end of parent stream" | `~/.gitconfig` on the host is a directory. `.devcontainer/pre-init.sh` stops the start and prints the commands that fix it. |
 | Rebuild fails with exit code 1 on WSL | Move the repo out of `/mnt/c`, and turn on WSL integration in Docker Desktop (Settings → Resources). |
 | "Database initialization failed" on first build | PostgreSQL was not ready. In the container, run `bash .devcontainer/init-db.sh`. |
 | `relation insurance.member does not exist` | No data is loaded. See [Load data](#load-data). |

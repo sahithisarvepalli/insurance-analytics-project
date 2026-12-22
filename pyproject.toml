@@ -54,8 +54,7 @@ exclude = [
     ".tox",
     ".mypy_cache",
     ".pytest_cache",
-    "notebooks",
-    "examples/concepts"
+    "notebooks"
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -86,7 +85,6 @@ warn_unreachable = true
 strict_equality = true
 exclude = [
     "notebooks/",
-    "examples/concepts/",
     "tests/",
     "airflow/"
 ]
@@ -113,11 +111,11 @@ good-names = ["df", "X", "y", "i", "j", "k", "ex", "Run", "_"]
 include-naming-hint = true
 
 [tool.bandit]
-exclude_dirs = ["tests", "notebooks", "examples/concepts"]
+exclude_dirs = ["tests", "notebooks"]
 skips = ["B101", "B601"]
 
 [tool.radon]
-exclude = "tests/*,notebooks/*,examples/concepts/*"
+exclude = "tests/*,notebooks/*"
 cc_max = 10
 mi_min = "A"
 
@@ -140,8 +138,7 @@ omit = [
     "*/tests/*",
     "*/test_*.py",
     "*/conftest.py",
-    "notebooks/*",
-    "examples/concepts/*"
+    "notebooks/*"
 ]
 data_file = "build/reports/.coverage"
 

@@ -1,13 +1,14 @@
 #!/bin/bash
 # Runs on the HOST (via devcontainer.json initializeCommand) before the container starts.
-# Ensures $HOME/.gitconfig is a regular file, not a directory.
-# VS Code Dev Containers streams ~/.gitconfig into the container; if it is a
-# directory the RPC stream fails with "unexpected end of parent stream".
+# VS Code Dev Containers streams ~/.gitconfig into the container. If it is a directory, the
+# stream fails with "unexpected end of parent stream", so stop here with a clear message.
 
 set -euo pipefail
 
 gcfg="$HOME/.gitconfig"
 if [ -d "$gcfg" ]; then
-    rm -rf "$gcfg"
-    touch "$gcfg"
+    echo "ERROR: $gcfg is a directory, but Git needs a file. Move it away, for example with" >&2
+    echo "  mv \"$gcfg\" \"$gcfg.bak\" && touch \"$gcfg\"" >&2
+    echo "then reopen the container." >&2
+    exit 1
 fi
