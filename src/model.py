@@ -15,6 +15,8 @@ from .paths import safe_path
 from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
+_CATEGORIES = ("member_region", "in_network")
+
 _FEATURE_QUERY = """
     SELECT c.member_id, m.dob, m.region AS member_region, p.in_network,
            SUM(c.paid_amount) AS paid_total
@@ -28,22 +30,33 @@ _FEATURE_QUERY = """
 def _build_features(
     df: pd.DataFrame, run_date: pd.Timestamp | str | None = None
 ) -> tuple[pd.DataFrame, pd.Series]:
-    """Add age on the run date and the high-cost flag (top 10% of paid total); return (X, y)."""
+    """Add age on the run date and the high-cost flag (top 10% of paid total); return (X, y).
+
+    X holds only the features the source has. If it has ages, members without one are left out.
+    """
     df["age"] = age_on(df["dob"], resolve_run_date(run_date))
 
     thresh = np.quantile(df["paid_total"], 0.9)
     df["high_cost"] = (df["paid_total"] > thresh).astype(int)
 
-    return df[["age", "member_region", "in_network"]], df["high_cost"]
+    features = [c for c in ("age", *_CATEGORIES) if df[c].notna().any()]
+    if "age" in features and df["age"].isna().any():
+        logger.warning("Model leaves out %d member(s) with no age", df["age"].isna().sum())
+        df = df[df["age"].notna()]
+    return df[features], df["high_cost"]
 
 
-def _build_pipeline() -> Pipeline:
+def _build_pipeline(features: list[str]) -> Pipeline:
     """Scale age, one-hot encode the categories, then fit a balanced logistic regression."""
     # Scale numeric features; encode categoricals; use class_weight for 90th-pctile imbalance
     pre = ColumnTransformer(
         [
-            ("num", StandardScaler(), ["age"]),
-            ("cat", OneHotEncoder(handle_unknown="ignore"), ["member_region", "in_network"]),
+            ("num", StandardScaler(), [c for c in features if c == "age"]),
+            (
+                "cat",
+                OneHotEncoder(handle_unknown="ignore"),
+                [c for c in features if c in _CATEGORIES],
+            ),
         ]
     )
     # memory=None: no caching of fitted steps. The model trains once per run, so a
@@ -81,11 +94,11 @@ def _fit_and_score(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> tuple[floa
     return model.score(X, y), "LogisticRegression train accuracy (fallback, no stratified split)"
 
 
-def _write_metrics(output_dir: str, metric_label: str, score: float) -> None:
+def _write_metrics(output_dir: str, metric_label: str, score: float | None) -> None:
     """Write ``model_metrics.txt`` into *output_dir*."""
     os.makedirs(output_dir, exist_ok=True)
     with open(os.path.join(output_dir, "model_metrics.txt"), "w", encoding="utf-8") as fh:
-        fh.write(f"{metric_label}: {score:.4f}\n")
+        fh.write(metric_label + ("" if score is None else f": {score:.4f}") + "\n")
 
 
 def run_model(output_dir: str = "outputs", run_date: pd.Timestamp | str | None = None):
@@ -103,7 +116,11 @@ def run_model(output_dir: str = "outputs", run_date: pd.Timestamp | str | None =
     """
     df = pd.read_sql(_FEATURE_QUERY, get_engine(), parse_dates=["dob"])
     X, y = _build_features(df, run_date)
-    score, metric_label = _fit_and_score(_build_pipeline(), X, y)
+    if X.columns.empty:
+        _write_metrics(output_dir, "Not trained, because the source has no member data", None)
+        logger.warning("Model not trained: no age, region or network status in the source")
+        return
+    score, metric_label = _fit_and_score(_build_pipeline(list(X.columns)), X, y)
     _write_metrics(output_dir, metric_label, score)
     logger.info("Model accuracy: %.4f", score)
 

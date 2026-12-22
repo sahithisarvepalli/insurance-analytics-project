@@ -165,3 +165,14 @@ def test_blank_claim_ids_are_not_repeats(tmp_path):
     claims["claim_no"] = ["C1", "", ""]
     result, _ = _load(tmp_path, claims)
     assert len(result["claims"]) == 3
+
+
+@pytest.mark.parametrize("date", ["1900-01-01", "2027-01-02"])
+def test_date_outside_the_warehouse_range_is_reported(tmp_path, monkeypatch, date):
+    monkeypatch.setenv("RUN_DATE", "2026-01-01")
+    claims = _good_claims()
+    claims.loc[2, "service_dt"] = date
+    with pytest.raises(
+        ClientFileError, match=rf"1 date\(s\) outside 1990-01-01 to 2027-01-01 \(line 4: '{date}'"
+    ):
+        _load(tmp_path, claims)

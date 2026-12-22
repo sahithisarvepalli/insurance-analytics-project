@@ -92,7 +92,7 @@ def test_load_main_passes_client_config_inside_project(tmp_path):
     )
     with patch("src.load.load_from_client_csv") as run:
         load.main(args)
-    run.assert_called_once_with(str(tmp_path / "config" / "clients" / "acme.yaml"))
+    run.assert_called_once_with(str(tmp_path / "config" / "clients" / "acme.yaml"), None)
 
 
 def test_report_cli_writes_workbook_inside_project(tmp_path):

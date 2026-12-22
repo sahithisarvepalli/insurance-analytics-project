@@ -3,7 +3,7 @@ CREATE SCHEMA IF NOT EXISTS insurance;
 
 CREATE TABLE IF NOT EXISTS insurance.member (
   member_id BIGSERIAL PRIMARY KEY,
-  person_id BIGINT,
+  person_id VARCHAR(50),
   dob DATE,
   gender VARCHAR(10),
   region VARCHAR(50),

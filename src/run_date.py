@@ -51,9 +51,29 @@ def resolve_run_date(value: str | pd.Timestamp | None = None) -> pd.Timestamp:
     return pd.Timestamp(parsed)
 
 
+# dim_date covers this date to one year after the run date. Claims dated outside it are errors.
+FIRST_DATE = pd.Timestamp(1990, 1, 1)
+
+
+def last_date(run_date: pd.Timestamp) -> pd.Timestamp:
+    """Return the last date the warehouse covers for a run on *run_date*."""
+    # DateOffset maps 29 Feb to 28 Feb next year; date.replace(year=...) raised on 29 Feb.
+    return run_date + pd.DateOffset(years=1)
+
+
 def age_on(dob: pd.Series, run_date: pd.Timestamp) -> pd.Series:
     """Age in whole years on *run_date* (same formula the pipeline has always used)."""
     return (run_date - dob).dt.days // 365
+
+
+def age_band(age: pd.Series) -> pd.Series:
+    """Return the reporting age band for each age; an unknown age has no band."""
+    return pd.cut(
+        age,
+        bins=[0, 18, 30, 45, 60, 200],
+        labels=["0-18", "19-30", "31-45", "46-60", "60+"],
+        include_lowest=True,
+    )
 
 
 def add_run_date_argument(parser: argparse.ArgumentParser) -> None:

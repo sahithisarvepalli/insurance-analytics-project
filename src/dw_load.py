@@ -23,7 +23,14 @@ import pandas as pd
 from sqlalchemy.engine import Engine
 
 from .paths import safe_path
-from .run_date import add_run_date_argument, age_on, resolve_run_date
+from .run_date import (
+    FIRST_DATE,
+    add_run_date_argument,
+    age_band,
+    age_on,
+    last_date,
+    resolve_run_date,
+)
 from .utils import get_engine, logger
 
 _DEFAULT_DW_PATH = "outputs/insurance_dw.duckdb"
@@ -72,11 +79,7 @@ def load_dim_member(
         parse_dates=["dob"],
     )
     df["age"] = age_on(df["dob"], resolve_run_date(run_date))
-    df["age_band"] = pd.cut(
-        df["age"],
-        bins=[0, 18, 30, 45, 60, 200],
-        labels=["0-18", "19-30", "31-45", "46-60", "60+"],
-    ).astype(object)
+    df["age_band"] = age_band(df["age"]).astype(object)
     df = df.drop(columns=["age"])
     dw.execute("DELETE FROM dim_member")  # noqa: S608
     dw.register("_dim_member", df)
@@ -106,11 +109,9 @@ def load_dim_provider(dw: duckdb.DuckDBPyConnection, engine: Engine) -> None:
 def load_dim_date(
     dw: duckdb.DuckDBPyConnection, run_date: pd.Timestamp | str | None = None
 ) -> None:
-    """Generate and load a date dimension spanning 2010-01-01 to one year after the run date."""
-    start = pd.Timestamp(2010, 1, 1)
-    # DateOffset maps 29 Feb to 28 Feb next year; date.replace(year=...) raised on 29 Feb.
-    end = resolve_run_date(run_date) + pd.DateOffset(years=1)
-    df = pd.DataFrame({"date_key": pd.date_range(start=start, end=end, freq="D")})
+    """Generate and load a date dimension from ``FIRST_DATE`` to one year after the run date."""
+    end = last_date(resolve_run_date(run_date))
+    df = pd.DataFrame({"date_key": pd.date_range(start=FIRST_DATE, end=end, freq="D")})
     df["year"] = df["date_key"].dt.year
     df["month_num"] = df["date_key"].dt.month
     df["month_name"] = df["date_key"].dt.strftime("%B")
@@ -293,7 +294,10 @@ def _evaluate_references(results: dict) -> list:
     if results.get("missing_provider_refs", 0) > 0:
         failures.append("fact_claims contains provider_id values not present in dim_provider")
     if results.get("missing_date_refs", 0) > 0:
-        failures.append("fact_claims contains date_key values not present in dim_date")
+        failures.append(
+            "fact_claims contains date_key values not present in dim_date, which covers "
+            f"{FIRST_DATE.date()} to one year after the run date"
+        )
     return failures
 
 

@@ -96,8 +96,12 @@ def _map_to_surrogate(dim_df: pd.DataFrame, key: str, fk_df: pd.DataFrame):
 
     # If all non-null dimension values are purely numeric strings (e.g. "1001"),
     # preserve their original numeric values instead of assigning new surrogates.
+    # "007" and "7" are different members, so IDs that would merge get surrogates.
     numeric_dim = pd.to_numeric(dim_df[key], errors="coerce")
-    if numeric_dim.isna().sum() == dim_df[key].isna().sum():
+    if (
+        numeric_dim.isna().sum() == dim_df[key].isna().sum()
+        and numeric_dim.nunique() == dim_df[key].nunique()
+    ):
         dim_df = dim_df.copy()
         dim_df[key] = numeric_dim.astype("Int64")
         fk_df = fk_df.copy()
@@ -180,36 +184,38 @@ def _insert_dataframes(
 
     *amount* is the source's own name for the paid amount.
     """
-    eng = get_engine()
+    negative = int((claims_df["paid_amount"] < 0).sum()) if "paid_amount" in claims_df else 0
+    if negative:
+        logger.warning("%d claim(s) have a negative amount; kept as reversals", negative)
 
-    with eng.begin() as con:
+    # One transaction: if any step fails, the previous data is still there.
+    with get_engine().begin() as con:
         _apply_ddl(con)
         store_amount_name(con, amount)
         member_cols = _table_columns(con, "member")
         provider_cols = _table_columns(con, "provider")
         claim_cols = _table_columns(con, "claim")
 
-    members_df = members_df[[c for c in member_cols if c in members_df.columns]]
-    providers_df = providers_df[[c for c in provider_cols if c in providers_df.columns]]
-    claims_df = claims_df[[c for c in claim_cols if c in claims_df.columns]]
+        members_df = members_df[[c for c in member_cols if c in members_df.columns]]
+        providers_df = providers_df[[c for c in provider_cols if c in providers_df.columns]]
+        claims_df = claims_df[[c for c in claim_cols if c in claims_df.columns]]
 
-    providers_df, claims_df = _map_to_surrogate(providers_df, "provider_id", claims_df)
-    members_df, claims_df = _map_to_surrogate(members_df, "member_id", claims_df)
+        providers_df, claims_df = _map_to_surrogate(providers_df, "provider_id", claims_df)
+        members_df, claims_df = _map_to_surrogate(members_df, "member_id", claims_df)
 
-    # claim_id is BIGSERIAL and not referenced by any FK; drop string values
-    # so Postgres auto-generates valid integer PKs.
-    claims_df = claims_df.drop(columns=["claim_id"], errors="ignore")
+        # claim_id is BIGSERIAL and not referenced by any FK; drop string values
+        # so Postgres auto-generates valid integer PKs.
+        claims_df = claims_df.drop(columns=["claim_id"], errors="ignore")
 
-    frames = {"claims": claims_df, "members": members_df, "providers": providers_df}
-    _check_code_widths(frames)
-    _truncate_descriptive(frames)
+        frames = {"claims": claims_df, "members": members_df, "providers": providers_df}
+        _check_code_widths(frames)
+        _truncate_descriptive(frames)
 
-    members_df.to_sql("member", eng, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
-    providers_df.to_sql("provider", eng, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
-    claims_df.to_sql("claim", eng, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
+        for table, df in (("member", members_df), ("provider", providers_df), ("claim", claims_df)):
+            df.to_sql(table, con, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
 
 
-def load_from_client_csv(config_path: str) -> None:
+def load_from_client_csv(config_path: str, run_date: str | None = None) -> None:
     """Load a client's CSV dataset into the database using a client config file.
 
     Reads file paths and column mappings from *config_path* (e.g.
@@ -220,8 +226,11 @@ def load_from_client_csv(config_path: str) -> None:
     ----------
     config_path:
         Path to a client YAML config file under ``config/clients/``.
+    run_date:
+        Date the run is for (``YYYY-MM-DD``); used to derive dates of birth
+        from an age column. Defaults to ``$RUN_DATE``, else today.
     """
-    dfs = load_client_data(config_path)
+    dfs = load_client_data(config_path, run_date)
     amount = client_amount_name(config_path)
     _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"], amount)
     logger.info("Done loading client CSV data from '%s'.", config_path)
@@ -233,7 +242,7 @@ def main(parsed_args):
     Config paths must stay inside the project folder.
     """
     if parsed_args.client_config:
-        load_from_client_csv(safe_path(parsed_args.client_config))
+        load_from_client_csv(safe_path(parsed_args.client_config), parsed_args.run_date)
     else:
         load_from_kaggle(
             safe_path(parsed_args.kaggle_config),

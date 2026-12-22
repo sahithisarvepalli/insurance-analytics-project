@@ -263,7 +263,7 @@ def _kpi_cards(df: pd.DataFrame, label: str, has_network: bool) -> str:
       <div class="metric-card">
         <div class="label">Total {label}</div>
         <div class="value">${paid_total:,.0f}</div>
-        <div class="sub">across all regions &amp; age bands</div>
+        <div class="sub">across all regions</div>
       </div>
       <div class="metric-card">
         <div class="label">Total Claims</div>

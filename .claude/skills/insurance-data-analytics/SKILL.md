@@ -18,12 +18,12 @@ make pipeline-local
 ## Rules
 
 - Get the database engine from `src.utils.get_engine()`. Never build a URL in a module.
-- Never read the clock for a business date. Use `resolve_run_date()` and `age_on()` from
+- Never read the clock for a business date. Use `resolve_run_date()`, `age_on()` and `age_band()` from
   `src/run_date.py`, so reruns match.
 - Pass every command-line path through `safe_path()` from `src/paths.py`.
 - Anything shown on the dashboard or in the run summary goes through `suppress_small_groups()` from
   `src/privacy.py`. The CSVs keep every group.
-- Give `to_sql` the engine, not an open connection, as `load.py` does.
+- Keep all of a load's writes in one `engine.begin()` transaction, as `load.py` does.
 - Open the warehouse with `read_only=True` when you only query it.
 - Pass `observed=True` when grouping by `age_band`, or empty bands appear.
 - Never commit `data/` or `outputs/`.
@@ -41,7 +41,7 @@ make pipeline-local
 ## Add a client or dataset
 
 - **Client CSV:** copy a file in `config/clients/` and edit `column_map`. The config cannot set
-  default values. Map an age column, and use numeric member IDs unless there is a members file.
+  default values.
 - **Kaggle dataset:** add it under `datasets` in `config/kaggle.yaml`, then load it with
   `python -m src.load --kaggle-dataset <name>`. Columns the source lacks stay empty, and reports
   that need them are left out ([reports.md](../../../docs/reports.md#missing-columns)).
