@@ -1,75 +1,53 @@
 # Reports and the Pages site
 
-Every run of `client-analytics.yml` produces, per client:
+## Outputs
 
-| Output | Where |
-| ------ | ----- |
-| KPI tables in the job summary | Actions → run → **Summary** |
-| `insurance_summary.xlsx`, `dashboard.html`, CSVs, DuckDB file | Artifact `report-<client>-run<N>` (kept 30 days) |
-| Hub page plus each client's dashboard | GitHub Pages, scheduled runs on `main` only |
+| Output | Made by | Where the nightly run puts it |
+| ------ | ------- | ----------------------------- |
+| `dashboard.html`, works offline | `src/generate_html_report.py` | Pages site and artifact |
+| `insurance_summary.xlsx` | `src/report.py` | Artifact |
+| KPI CSVs and `insurance_dw.duckdb` | `src/transform.py`, `src/dw_load.py` | Artifact |
+| KPI tables | `client-analytics.yml` | Actions → run → **Summary** |
 
-`dashboard.html` is self-contained: the Plotly bundle is embedded, so it opens offline.
+Artifacts are named `report-<client>-run<N>` and kept for 30 days.
 
-The dashboard and the job summary hide groups with fewer than 11 claims, see
-[small-cell-suppression.md](small-cell-suppression.md). The artifact files keep every group.
+The dashboard and the run summary hide groups with fewer than 11 claims
+([why](small-cell-suppression.md)). The artifact files keep every group.
 
-## How the site is built
-
-```
-analytics (matrix per client)
-  load → transform → model → dw_load → report → generate_html_report
-  build_pages.py stats → pipeline_stats.json → upload artifact
-publish-dashboard (scheduled-pipeline.yml on main)
-  download all client artifacts → build_pages.py site (+ data fingerprint)
-  compare fingerprint with the live site → upload Pages artifact only if it changed
-deploy-pages (only if it changed)
-  deploy the uploaded artifact to Pages (separate job, so it can be re-run alone)
-```
-
-The fingerprint is a SHA-256 of each client's transform CSVs, model metric and stats (timestamps
-removed) plus `src/build_pages.py`, `src/generate_html_report.py` and `src/privacy.py`. It is stored in the page as
-`<meta name="data-fingerprint">`. Same data and same site code means no deploy: the live site stays
-as it is. To deploy anyway, run **Scheduled Pipeline** with **force-deploy** ticked.
-
-Only `.html` files are published. CSVs, workbooks, DuckDB files and the stats JSON stay in the
-workflow artifacts. `build_pages.py` is tested in `tests/test_build_pages.py`.
-
-One-time setup: **Settings → Pages → Source → GitHub Actions**.
-
-## What the hub shows
-
-**Client view** (public): figures-as-of date and a "last data check" line. The page reads the latest
-runs of `scheduled-pipeline.yml` from GitHub's public API, so it shows that the nightly check passed
-(and that the data did not change) without a new deploy. A banner shows if no check has passed in 48
-hours, or if the latest check failed (the figures shown are then from the last good run). Per client,
-claims, total paid, average paid per claim and a link to the dashboard. If a data check fails the
-card says the figures are under review. Passing checks are not shown.
-
-**Service diagnostics** (behind **Service login**): run and source links; row counts per stage
-(PostgreSQL, transform, model, DuckDB); claim counts side by side across stages (display only, not a
-gate); warehouse check results from `dw_quality.json`; the star schema diagram.
-
-### How the service login works
-
-Pages is a static host, so a passkey check in JavaScript alone would leave the details in the page
-source. Instead the publish job encrypts the diagnostics HTML with AES-GCM, using a key derived from
-the passkey with PBKDF2-SHA256 (310,000 rounds). The page holds only ciphertext; the browser
-decrypts it when the passkey is entered.
-
-- The passkey is the `DIAGNOSTICS_PASSKEY` repository secret, never stored in code.
-- If the secret is missing, the site is published without diagnostics.
-- Use 12 or more characters: there is no server to limit guesses.
-- A new passkey takes effect on the next deploy. If the data has not changed, run **Scheduled
-  Pipeline** with **force-deploy** ticked.
-
-## Local dashboard
-
-```bash
-make kaggle-load       # once, or after a schema reset
-make pipeline-local    # writes outputs/dashboard.html
-make serve-dashboard   # http://localhost:8000, VS Code offers "Open in Browser"
-```
-
-For one client: `make pipeline-client CLIENT_CONFIG=config/clients/client_a.yaml CLIENT_ID=client_a CLIENT_NAME="Acme Health Plans"`
-writes to `outputs/client_a/`. For ad hoc SQL on the warehouse, open
+To build reports locally, see [setup.md](setup.md#load-data). `make pipeline-local` writes the dashboard
+but not the workbook; for that, run `python -m src.report`. For SQL on the warehouse, open
 `notebooks/dw_sample_queries.ipynb`.
+
+## The site
+
+The [hub page](https://sahithisarvepalli.github.io/insurance-analytics-project/) has two views:
+
+- **Public:** claims, total paid and average per claim for each client, with a link to its dashboard.
+  A banner shows if the last check failed or none has passed in 48 hours.
+- **Service login:** row counts per stage, warehouse check results and the star schema, opened with a
+  passkey.
+
+The page reads the date of the last data check from GitHub's public API, so that date stays current
+without a new deploy.
+
+## How it is deployed
+
+`client-analytics.yml` builds the site after every client succeeds, on `main` only:
+
+1. `build_pages.py stats` saves each client's row counts and check results.
+2. `build_pages.py site` builds the hub page, with a fingerprint of the data and site code.
+3. If the live page has the same fingerprint, the deploy is skipped.
+4. Otherwise only the `.html` files are deployed.
+
+To deploy anyway, run **Scheduled Pipeline** with **force-deploy** ticked. First-time setup:
+**Settings → Pages → Source → GitHub Actions**.
+
+## Service login
+
+Pages is a static host, so a passkey check in JavaScript would leave the details readable in the page
+source. The build encrypts the diagnostics instead (AES-GCM, key from PBKDF2-SHA256 with 310,000 rounds),
+and the browser decrypts them with the passkey.
+
+- The passkey is the `DIAGNOSTICS_PASSKEY` repository secret. Without it, the site has no diagnostics.
+- Use at least 12 characters, because nothing limits guesses.
+- To change it, update the secret and run **Scheduled Pipeline** with **force-deploy** ticked.

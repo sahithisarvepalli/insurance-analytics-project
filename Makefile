@@ -1,7 +1,7 @@
 .PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality security pre-commit airflow-up airflow-down airflow-logs airflow-smoke
 
 help:
-	@echo "📊 Insurance Analytics - Production Grade Monorepo"
+	@echo "📊 Insurance Analytics"
 	@echo ""
 	@echo "Available commands:"
 	@echo "  make install        - Install all dependencies"
@@ -17,7 +17,7 @@ help:
 	@echo "  make run-jupyterlab - Start JupyterLab"
 	@echo "  make db-init        - Initialize database"
 	@echo "  make db-reset       - Reset database"
-	@echo "  make kaggle-load    - Load Kaggle dataset into database (uses cached CSV — no credentials needed)"
+	@echo "  make kaggle-load    - Load Kaggle dataset into database (first download needs Kaggle credentials)"
 	@echo "  make setup          - Full setup (db + kaggle data)"
 	@echo "  make dw-load            - Load DuckDB data warehouse (outputs/insurance_dw.duckdb)"
 	@echo "  make dashboard          - Generate interactive HTML dashboard (outputs/dashboard.html)"
@@ -112,7 +112,7 @@ db-reset:
 	@echo "✅ Database reset"
 
 kaggle-load:
-	@echo "📥 Loading Kaggle dataset (1,338 claims — uses cached CSV, no credentials needed)..."
+	@echo "📥 Loading Kaggle dataset (1,338 claims; the first download needs Kaggle credentials)..."
 	python -m src.load --kaggle-config config/kaggle.yaml
 	@echo "✅ Kaggle data loaded — run 'make pipeline-local' to generate the dashboard"
 
@@ -163,7 +163,7 @@ pipeline-local:
 #   KAGGLE_DATASET   — (optional) override active_dataset in kaggle.yaml
 # Examples:
 #   make pipeline-client CLIENT_CONFIG=config/clients/client_a.yaml CLIENT_ID=client_a CLIENT_NAME="Acme Health Plans"
-#   make pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=insurance_claims CLIENT_ID=client_b CLIENT_NAME="MedTrust Group"
+#   make pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=healthcare_admissions CLIENT_ID=client_b CLIENT_NAME="MedTrust Group"
 pipeline-client:
 	@echo "🚀 [$(CLIENT_ID)] Loading data..."
 	@if echo "$(CLIENT_CONFIG)" | grep -q 'clients/'; then \

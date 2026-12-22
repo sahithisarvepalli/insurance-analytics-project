@@ -1,11 +1,11 @@
 # Concepts
 
-Each script shows one idea used in `src/`. Run any of them directly, for example
+Each script shows one idea used in `src/`. Run them from the repo root, for example
 `python examples/concepts/04_pandas_transform.py`.
 
 | Script | Idea | Used in |
 | ------ | ---- | ------- |
-| `01_argparse_basics.py` | Command-line arguments | Every `src` CLI |
+| `01_argparse_basics.py` | Command-line arguments (needs `--name` and `--age`) | Every `src` CLI |
 | `02_csv_read_write.py` | CSV in and out with pandas | `transform.py` |
 | `03_db_connection.py` | SQLAlchemy connection and queries (needs the DB) | `utils.py`, `load.py` |
 | `04_pandas_transform.py` | Group and aggregate | `transform.py` |

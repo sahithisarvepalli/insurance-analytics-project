@@ -1,7 +1,8 @@
-# CI and quality gates
+# CI
 
-`ci-postgres.yml` runs on pull requests and pushes to `main` that touch code, tests, workflows,
-dependencies, `airflow/` or the dev container compose file.
+`ci-postgres.yml` runs on pull requests to `main` and pushes to it that change code, tests,
+dependencies, workflows, `airflow/` or the dev container compose file. Changes to docs alone do not
+start it.
 
 ```
 lint ──┬── etl ──────────────┬── coverage ── sonarcloud
@@ -9,36 +10,41 @@ lint ──┬── etl ──────────────┬── cov
        └── airflow-smoke
 ```
 
-| Job | What it does | Fails the build? |
-| --- | ------------ | ----------------- |
-| `lint` | `ruff format --check`, `ruff check`, `pylint`, `mypy`, `bandit`, `radon` | Yes, on any message from any of them |
-| `etl` | Seeds 20 synthetic members and runs load → transform → model → warehouse, including `run_quality_checks` | Yes |
-| `client-analytics` | The per-client matrix and report build, without deploying Pages | Yes |
-| `airflow-smoke` | Starts the dev container `db` and Airflow, then runs the [smoke test](orchestration.md#smoke-test-does-the-setup-work) | Yes |
-| `coverage` | `pytest` against PostgreSQL, writes `coverage.xml` and `junit-report.xml` | Yes, on a failing test or coverage below 92% |
-| `sonarcloud` | Uploads coverage, pylint and bandit reports to SonarCloud | SonarCloud reports its quality gate as a separate PR check |
+| Job | What it does |
+| --- | ------------ |
+| `lint` | `ruff`, `pylint`, `mypy`, `bandit`, `radon` |
+| `etl` | Loads the sample claims, then runs transform → model → Excel report |
+| `client-analytics` | Runs every stage for each client on the sample claims, including the warehouse checks. Does not deploy the site |
+| `airflow-smoke` | Starts Airflow and runs the [smoke test](orchestration.md#smoke-test-does-the-setup-work) |
+| `coverage` | Runs `pytest` against PostgreSQL. Fails below 92% coverage |
+| `sonarcloud` | Sends coverage, pylint and bandit results to SonarCloud, which posts its quality gate as a separate check |
 
-Run the same checks locally with `make check` (lint, types, tests, bandit and radon) or
-`make format` to auto-fix formatting. Pre-commit hooks run ruff on each commit.
+Raise the coverage floor as coverage grows. Do not lower it to get a PR through.
 
-The coverage floor is 92% (`--cov-fail-under=92` in the `coverage` job and `make test`). It was set
-when `main` was at 93%. Raise it as coverage grows; do not lower it to get a PR through.
+## Run the checks locally
 
-The SonarCloud job still builds its pylint and bandit reports with `--exit-zero`, because they are
-inputs to SonarCloud, not gates. The `lint` job is the gate.
+```bash
+make format                               # fix formatting and simple lint errors
+make lint quality test                    # ruff, pylint, bandit, radon, pytest
+mypy src
+```
+
+Pre-commit runs ruff, bandit, docformatter and basic file checks on each commit.
 
 ## Gaps
 
-- A red build does not stop a merge on its own: the `main` ruleset has no required status checks.
-  Add `lint`, `etl`, `client-analytics`, `airflow-smoke` and `coverage` as required checks in the
-  repository's ruleset to make them blocking.
-- `pylint` gates `src/` only. `tests/` and `examples/concepts/` still have a few pylint messages and are
-  checked by ruff alone.
-- The warehouse checks stop a bad run, but there is no source → PostgreSQL → DuckDB reconciliation gate.
+- **Checks do not block a merge.** The `main` ruleset has no required status checks. Before adding them,
+  note that a PR that skips this workflow, such as a docs-only PR, would wait for them forever.
+- **`make check` fails.** It uses `mypy --strict`, which reports errors that CI's plain `mypy src` does
+  not. Use the commands above.
+- **`pylint` covers `src/` only.** `tests/` is checked by ruff alone.
 
-## SonarCloud notes
+## SonarCloud
 
-- Automatic Analysis must stay **off** in SonarCloud (Administration → Analysis Method), because CI
-  uploads the reports.
-- A new source folder must be added to `sonar.sources` in `sonar-project.properties`.
-- Checkout uses `fetch-depth: 0` so SonarCloud can see git history for new-code detection.
+- Keep Automatic Analysis **off** (Administration → Analysis Method), because CI uploads the results.
+- Add any new source folder to `sonar.sources` in `sonar-project.properties`.
+
+## Releases
+
+Run **Manual Release** (`release.yml`) from the Actions tab. It tags the next patch version and writes
+release notes from the commit subjects since the last tag.

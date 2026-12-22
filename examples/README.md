@@ -1,6 +1,7 @@
 # Examples
 
-Reference code that sits beside the pipeline. Nothing in `src/` depends on it.
+Standalone reference code. Nothing in `src/` depends on it.
 
-- [`concepts/`](concepts/README.md): small runnable scripts, one Python idea each, as used in `src/`.
-- `sas-python/`: the same analysis written in SAS and in pandas, side by side.
+- [`concepts/`](concepts/README.md): short Python scripts, one idea each, as used in `src/`.
+- `sas-python/`: `employees_analysis` written in both SAS and pandas, plus a pandas script that adds a
+  column by looking up car makes (as SAS `SELECT` / `WHEN` would).

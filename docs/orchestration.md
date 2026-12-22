@@ -1,88 +1,89 @@
 # Orchestration
 
-The pipeline has two independent schedulers. They use different databases, so they do not conflict.
+The pipeline has two independent schedulers with separate databases.
 
 | | GitHub Actions | Airflow |
 | --- | --- | --- |
-| Where | GitHub's runners, throwaway PostgreSQL | Your machine, the dev container's `db` |
-| Schedule | Daily 18:30 UTC (`scheduled-pipeline.yml`) | Daily 06:00 UTC (DAG default) |
-| Output | Workflow artifacts and the Pages site | `outputs/` in the repo folder |
+| Runs on | GitHub's runners, throwaway PostgreSQL | Your machine, the dev container's `db` |
+| Schedule | Daily 18:30 UTC; GitHub often starts it a few hours late | Daily 06:00 UTC |
+| Data | Both clients | The active dataset in `config/kaggle.yaml` |
+| Output | Workflow artifacts and the Pages site | CSVs, warehouse and Excel report in `outputs/` |
 
 ## GitHub Actions
 
-`scheduled-pipeline.yml` is the nightly health check. It runs on the cron, on demand, and on a
-push to `main` that changes the site code (`src/build_pages.py`, `src/generate_html_report.py`,
-`config/clients/**` or the two workflow files).
+`scheduled-pipeline.yml` runs on the schedule, on demand, and when a push to `main` changes the site
+code, a client config or the two pipeline workflows.
 
-1. `client-analytics.yml`: Kaggle ingest → transform → model → warehouse + quality checks, once
-   per client (matrix over `config/clients/`), then reports. The Pages site is deployed only when
-   the data or the site code changed. See [reports.md](reports.md).
-2. **Report failure** (only if a step failed): opens an issue labelled `pipeline-failure`, or
-   comments on the open one. The issue names the failed step, any failed warehouse checks per
-   client, and what to do for each. Nothing is deployed, so the live site keeps the last good run.
-3. **Close failure issue** (only on success): closes the open `pipeline-failure` issue.
+1. It calls `client-analytics.yml`: Kaggle ingest → transform → model → warehouse and checks → reports,
+   one job per client. The Pages site deploys only if the data or site code changed
+   ([reports.md](reports.md)).
+2. If a step fails, it opens an issue labelled `pipeline-failure`, or comments on the open one. The
+   issue names the failed step and checks, and how to fix each. Nothing is deployed.
+3. The next successful run closes the issue.
 
-GitHub emails repository watchers about new issues, so a failure reaches you by email too.
+> **Do not run `client-analytics.yml` by hand on `main` with its default inputs.** `seed-db` defaults to
+> true, so the live site would show the sample claims. Run **Scheduled Pipeline** instead.
 
-Repository secrets (Settings → Secrets and variables → Actions):
+**Add a client to the nightly run:** add its YAML to `config/clients/` with a `kaggle_dataset`, then add
+its ID to the `set-matrix` job and the `client` options in `client-analytics.yml`.
+
+**Secrets** (Settings → Secrets and variables → Actions):
 
 | Secret | Used for |
 | ------ | -------- |
-| `KAGGLE_USERNAME`, `KAGGLE_KEY` | Live Kaggle ingest |
-| `DIAGNOSTICS_PASSKEY` | Encrypting the diagnostics view on the Pages site |
+| `KAGGLE_USERNAME`, `KAGGLE_KEY` | Kaggle download |
+| `DIAGNOSTICS_PASSKEY` | Encrypting the diagnostics on the Pages site |
 | `SONAR_TOKEN` | SonarCloud analysis in CI |
 
-GitHub disables scheduled workflows in a public repo after 60 days without commits. If the site
-says the figures are stale, open **Actions → Scheduled Pipeline → Enable workflow**, then **Run
-workflow**.
+GitHub disables schedules in a public repo after 60 days without activity. If the site says its figures
+are stale, open **Actions → Scheduled Pipeline**, choose **Enable workflow**, then **Run workflow**.
 
 ## Airflow
 
-The DAG is `airflow/dags/insurance_pipeline_dag.py`:
+The DAG is `insurance_analytics_pipeline` in `airflow/dags/insurance_pipeline_dag.py`:
 
 ```
 kaggle_ingest → [run_transform_kpis, run_ml_model] → load_duckdb_warehouse → generate_excel_report
 ```
 
-Each task retries twice, 3 minutes apart. Failure emails are off until SMTP is configured.
+Each task retries twice, 3 minutes apart. Every task gets the run's logical date as `RUN_DATE`. Failure
+emails are off, and the DAG does not build the HTML dashboard.
 
-Start it from a **host or WSL terminal** in the repo folder. The dev container has no Docker, so
-`make airflow-up` does not work inside it. The dev container must be running, because Airflow joins
-its Docker network to reach `db`.
+1. Start the dev container. Airflow uses its network to reach `db`.
+2. Run `make kaggle-load` in the dev container. The Airflow containers have no Kaggle credentials, so
+   `kaggle_ingest` reads the files cached in `data/kaggle/`.
+3. From a **host or WSL terminal** (the dev container has no Docker):
 
-```bash
-make airflow-up     # first run builds the image; UI at http://localhost:8080 (admin / admin)
-make airflow-logs   # tail the scheduler
-make airflow-down   # stop; metadata and the admin user are kept
-```
+   ```bash
+   make airflow-up     # first run builds the image
+   make airflow-logs   # follow the scheduler log
+   make airflow-down   # stop; run history is kept
+   ```
 
-Why a separate Python: Airflow 2.10 needs SQLAlchemy 1.4 and the pipeline needs 2.x. `airflow/Dockerfile`
-installs the pipeline packages into their own venv (`PIPELINE_PYTHON`) and every task runs with it.
+4. Open http://localhost:8080 (`admin` / `admin`) and unpause the DAG.
+
+Airflow 2.10 needs SQLAlchemy 1.4 and the pipeline needs 2.x, so `airflow/Dockerfile` installs the
+pipeline packages in their own venv, and tasks run with that Python (`PIPELINE_PYTHON`).
 
 ### Smoke test: does the setup work?
 
 ```bash
-make airflow-smoke   # after make airflow-up; about a minute, no Kaggle data needed
+make airflow-smoke   # after make airflow-up; needs data in the database, not Kaggle
 ```
 
-It runs `.github/scripts/airflow_smoke_test.sh`, which CI also runs in the `airflow-smoke` job of
-`ci-postgres.yml`, so a change that breaks the DAG or the Airflow setup fails the PR.
+CI runs the same script, `.github/scripts/airflow_smoke_test.sh`.
 
-| Check | Passing proves | If it fails, look at |
-| ----- | -------------- | -------------------- |
-| A: `airflow dags list-import-errors` is empty and the DAG is listed | `airflow/dags` is mounted and the DAG file imports | The error names the file and line |
-| B: `airflow tasks test ... run_transform_kpis` ends in SUCCESS | The repo mount, the pipeline venv, the network path to `db`, and write access to `outputs/` | The task log above SUCCESS / FAILED |
+| Check | Proves | If it fails |
+| ----- | ------ | ----------- |
+| A: the DAG is listed with no import errors | `airflow/dags` is mounted and the DAG file imports | The error names the file and line |
+| B: `run_transform_kpis` succeeds | The repo mount, pipeline venv, database connection and write access to `outputs/` work | Read the task log it prints |
 
-`airflow tasks test` runs one task now, without the scheduler, and does not record it in Airflow's
-history, so it is safe to repeat.
-
-Not covered: `kaggle_ingest` (needs Kaggle data in `data/kaggle/`), retries, the schedule and
-failure alerts.
+It does not cover `kaggle_ingest`, retries, the schedule or failure alerts.
 
 ### Troubleshooting
 
 | Symptom | Fix |
 | ------- | --- |
 | DAG missing from the UI | `docker compose -f airflow/docker-compose-airflow.yml exec airflow-scheduler airflow dags list-import-errors` |
-| `relation insurance.member does not exist` | Inside the dev container: `make db-init`, then load data |
-| Change the schedule | Set `AIRFLOW_PIPELINE_SCHEDULE` (a cron string) in the scheduler's environment in `airflow/docker-compose-airflow.yml`, then `make airflow-down && make airflow-up` |
+| `kaggle_ingest` fails with "Kaggle credentials not found" | Run `make kaggle-load` in the dev container to fill `data/kaggle/` |
+| Schedule needs changing | Set `AIRFLOW_PIPELINE_SCHEDULE` (a cron string) under `environment` in `airflow/docker-compose-airflow.yml`, then restart with `make airflow-down && make airflow-up` |
