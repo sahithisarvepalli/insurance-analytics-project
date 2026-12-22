@@ -106,63 +106,21 @@ def _write_outputs(tmp_path, **frames) -> None:
 
 
 @pytest.mark.unit
-def test_validate_kpis_passes_with_required_columns():
-    validate_kpis(_make_kpis())  # should not raise
-
-
-@pytest.mark.unit
-def test_validate_kpis_raises_on_missing_column():
-    df = _make_kpis().drop(columns=["paid_avg"])
-    with pytest.raises(ValueError, match="paid_avg"):
-        validate_kpis(df)
-
-
-@pytest.mark.unit
-def test_validate_monthly_passes_with_required_columns():
-    validate_monthly(_make_monthly())  # should not raise
-
-
-@pytest.mark.unit
-def test_validate_monthly_raises_on_missing_column():
-    df = _make_monthly().drop(columns=["paid_total"])
-    with pytest.raises(ValueError, match="paid_total"):
-        validate_monthly(df)
-
-
-@pytest.mark.unit
-def test_validate_paid_to_billed_passes_with_required_columns():
-    validate_paid_to_billed(_make_paid_to_billed())  # should not raise
-
-
-@pytest.mark.unit
-def test_validate_paid_to_billed_raises_on_missing_column():
-    df = _make_paid_to_billed().drop(columns=["paid_to_billed_pct"])
-    with pytest.raises(ValueError, match="paid_to_billed_pct"):
-        validate_paid_to_billed(df)
-
-
-@pytest.mark.unit
-def test_validate_network_summary_passes_with_required_columns():
-    validate_network_summary(_make_network_summary())  # should not raise
-
-
-@pytest.mark.unit
-def test_validate_network_summary_raises_on_missing_column():
-    df = _make_network_summary().drop(columns=["utilization_pct"])
-    with pytest.raises(ValueError, match="utilization_pct"):
-        validate_network_summary(df)
-
-
-@pytest.mark.unit
-def test_validate_diagnosis_summary_passes_with_required_columns():
-    validate_diagnosis_summary(_make_diagnosis_summary())  # should not raise
-
-
-@pytest.mark.unit
-def test_validate_diagnosis_summary_raises_on_missing_column():
-    df = _make_diagnosis_summary().drop(columns=["billed_total"])
-    with pytest.raises(ValueError, match="billed_total"):
-        validate_diagnosis_summary(df)
+@pytest.mark.parametrize(
+    ("validate", "make", "column"),
+    [
+        (validate_kpis, _make_kpis, "paid_avg"),
+        (validate_monthly, _make_monthly, "paid_total"),
+        (validate_paid_to_billed, _make_paid_to_billed, "paid_to_billed_pct"),
+        (validate_network_summary, _make_network_summary, "utilization_pct"),
+        (validate_diagnosis_summary, _make_diagnosis_summary, "billed_total"),
+    ],
+)
+def test_missing_column_is_refused(validate, make, column):
+    validate(make())  # complete, so it passes
+    incomplete = make().drop(columns=[column])
+    with pytest.raises(ValueError, match=column):
+        validate(incomplete)
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -171,89 +129,24 @@ def test_validate_diagnosis_summary_raises_on_missing_column():
 
 
 @pytest.mark.unit
-def test_report_generates_all_compliance_sheets(tmp_path, monkeypatch):
-    """The Excel workbook must contain all required insurance compliance sheets."""
-    _write_outputs(
-        tmp_path,
-        kpis=_make_kpis(),
-        monthly=_make_monthly(),
-        paid_to_billed=_make_paid_to_billed(),
-        network_summary=_make_network_summary(),
-        diagnosis_summary=_make_diagnosis_summary(),
-    )
-    out_file = str(tmp_path / "report.xlsx")
-
+def test_workbook_holds_every_summary_unchanged(tmp_path, monkeypatch):
+    frames = {
+        "kpis": _make_kpis(),
+        "monthly": _make_monthly(),
+        "paid_to_billed": _make_paid_to_billed(),
+        "network_summary": _make_network_summary(),
+        "diagnosis_summary": _make_diagnosis_summary(),
+    }
+    _write_outputs(tmp_path, **frames)
     monkeypatch.chdir(tmp_path)
-    main(out_file)
+    main("report.xlsx")
 
-    xl = pd.ExcelFile(out_file)
-    required_sheets = {"KPIs", "Monthly", "PaidToBilled", "NetworkUtilization", "DiagnosisSummary"}
-    missing = required_sheets - set(xl.sheet_names)
-    assert not missing, f"Report is missing required sheets: {sorted(missing)}"
-
-
-@pytest.mark.unit
-def test_report_kpis_sheet_columns(tmp_path, monkeypatch):
-    """KPIs sheet must contain all required insurance KPI columns."""
-    _write_outputs(tmp_path, kpis=_make_kpis())
-    out_file = str(tmp_path / "report.xlsx")
-    monkeypatch.chdir(tmp_path)
-    main(out_file)
-
-    kpis_df = pd.read_excel(out_file, sheet_name="KPIs")
-    for col in (
-        "age_band",
-        "member_region",
-        "in_network",
-        "claims",
-        "Total paid amount",
-        "Average paid amount",
-    ):
-        assert col in kpis_df.columns, f"KPIs sheet missing column: {col}"
-
-
-@pytest.mark.unit
-def test_report_paid_to_billed_sheet_columns(tmp_path, monkeypatch):
-    """PaidToBilled sheet must contain all required paid-to-billed compliance columns."""
-    _write_outputs(tmp_path, paid_to_billed=_make_paid_to_billed())
-    out_file = str(tmp_path / "report.xlsx")
-    monkeypatch.chdir(tmp_path)
-    main(out_file)
-
-    lr_df = pd.read_excel(out_file, sheet_name="PaidToBilled")
-    for col in (
-        "member_region",
-        "in_network",
-        "billed_total",
-        "Total paid amount",
-        "paid_to_billed_pct",
-    ):
-        assert col in lr_df.columns, f"PaidToBilled sheet missing column: {col}"
-
-
-@pytest.mark.unit
-def test_report_network_utilization_sheet_columns(tmp_path, monkeypatch):
-    """NetworkUtilization sheet must contain utilization percentage column."""
-    _write_outputs(tmp_path, network_summary=_make_network_summary())
-    out_file = str(tmp_path / "report.xlsx")
-    monkeypatch.chdir(tmp_path)
-    main(out_file)
-
-    ns_df = pd.read_excel(out_file, sheet_name="NetworkUtilization")
-    assert "utilization_pct" in ns_df.columns
-
-
-@pytest.mark.unit
-def test_report_diagnosis_summary_sheet_columns(tmp_path, monkeypatch):
-    """DiagnosisSummary sheet must contain ICD diagnosis_code and cost columns."""
-    _write_outputs(tmp_path, diagnosis_summary=_make_diagnosis_summary())
-    out_file = str(tmp_path / "report.xlsx")
-    monkeypatch.chdir(tmp_path)
-    main(out_file)
-
-    ds_df = pd.read_excel(out_file, sheet_name="DiagnosisSummary")
-    for col in ("diagnosis_code", "claims", "Total paid amount", "billed_total"):
-        assert col in ds_df.columns, f"DiagnosisSummary sheet missing column: {col}"
+    book = pd.read_excel("report.xlsx", sheet_name=None)
+    sheets = ["KPIs", "Monthly", "PaidToBilled", "NetworkUtilization", "DiagnosisSummary"]
+    assert list(book) == sheets
+    names = {"paid_total": "Total paid amount", "paid_avg": "Average paid amount"}
+    for sheet, df in zip(sheets, frames.values(), strict=True):
+        pd.testing.assert_frame_equal(book[sheet], df.rename(columns=names), check_dtype=False)
 
 
 @pytest.mark.unit

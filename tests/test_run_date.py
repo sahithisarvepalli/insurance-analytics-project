@@ -11,7 +11,7 @@ import pytest
 from src import dw_load
 from src.kaggle_ingest import _derive_members
 from src.model import _build_features
-from src.run_date import RUN_DATE_ENV, age_on, resolve_run_date
+from src.run_date import RUN_DATE_ENV, age_band, age_on, resolve_run_date
 
 _DAY = pd.Timestamp("2026-12-08")
 
@@ -44,6 +44,18 @@ def test_timestamp_is_cut_to_midnight():
 def test_malformed_date_fails_instead_of_using_today(bad):
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
         resolve_run_date(bad)
+
+
+def test_age_band_edges():
+    ages = pd.Series([0, 18, 19, 30, 31, 45, 46, 60, 61, 200, None])
+    assert age_band(ages).astype(object).tolist()[:-1] == [
+        *["0-18"] * 2,
+        *["19-30"] * 2,
+        *["31-45"] * 2,
+        *["46-60"] * 2,
+        *["60+"] * 2,
+    ]
+    assert age_band(ages).isna().tolist() == [False] * 10 + [True]
 
 
 def test_age_is_worked_out_on_the_run_date():
