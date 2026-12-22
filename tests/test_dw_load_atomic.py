@@ -47,6 +47,7 @@ def _run(path: str, tmp_path, **patches):
         "load_dim_date": MagicMock(),
         "load_fact_claims": MagicMock(),
         "load_summaries": MagicMock(),
+        "unmatched_totals": MagicMock(return_value=[]),
         **patches,
     }
     with patch("src.dw_load.get_engine", return_value=MagicMock()):
@@ -95,6 +96,23 @@ def test_failed_quality_check_rolls_back_and_reports(tmp_path):
     assert _members(path) == [_OLD_MEMBER]
     report = json.loads((tmp_path / "reports" / "dw_quality.json").read_text())
     assert report["checks"]["status"] == "failed"
+
+
+def test_unmatched_totals_roll_back_and_are_reported(tmp_path):
+    path = str(tmp_path / "dw.duckdb")
+    _seed_previous_load(path)
+
+    with pytest.raises(QualityCheckError, match="monthly.csv has 40"):
+        _run(
+            path,
+            tmp_path,
+            run_quality_checks=MagicMock(return_value={"status": "ok"}),
+            unmatched_totals=MagicMock(return_value=["monthly.csv has 40 claims"]),
+        )
+
+    assert _members(path) == [_OLD_MEMBER]
+    checks = json.loads((tmp_path / "reports" / "dw_quality.json").read_text())["checks"]
+    assert (checks["status"], checks["unmatched_totals"]) == ("failed", 1)
 
 
 def test_successful_load_commits(tmp_path):

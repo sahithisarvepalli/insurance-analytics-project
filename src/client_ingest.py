@@ -20,8 +20,8 @@ Usage
          claims: [copay_amt]
        date_format: "%d/%m/%Y"   # optional; default ISO8601 (2023-01-31)
 
-   A file with a missing required column, an unexpected column, or a value of
-   the wrong type raises ``ClientFileError`` naming the client, file and column.
+   A file with a missing required column, an unexpected column, a value of the
+   wrong type or a repeated ``claim_id`` raises ``ClientFileError`` naming the client, file and column.
 
 2. Run the loader::
 
@@ -207,6 +207,15 @@ def _check_contract(df: pd.DataFrame, role: str, date_format: str) -> list[str]:
                     f"column '{col}' has {int(bad.sum())} value(s) that are not a {kind} "
                     f"({_describe(df[col], bad)})"
                 )
+    if role == "claims" and "claim_id" in df.columns:
+        # Checked here because load.py drops claim_id and lets PostgreSQL number the rows.
+        ids = df["claim_id"].astype("string").str.strip().replace("", pd.NA)
+        repeated = ids.notna() & ids.duplicated()
+        if repeated.any():
+            problems.append(
+                f"column 'claim_id' repeats an earlier claim on {int(repeated.sum())} row(s) "
+                f"({_describe(df['claim_id'], repeated)})"
+            )
     return problems
 
 
@@ -228,6 +237,8 @@ def _load_client_role_files(
       the client changed its layout, so someone should look before loading.
     - **wrong type**: a number or date column holds a value that does not parse,
       or a required column has blank values.
+    - **repeated claim**: two claims rows have the same ``claim_id``, which would
+      count the claim twice.
 
     Every problem in a file is reported at once, each naming its column.
 
@@ -329,7 +340,7 @@ def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
     FileNotFoundError
         If a configured CSV file does not exist on disk.
     ClientFileError
-        If a file has a missing, extra or wrongly typed column.
+        If a file has a missing, extra or wrongly typed column, or repeats a claim_id.
     """
     client_id, client_name, files, col_maps, user_defaults, options = _parse_client_config(
         config_path

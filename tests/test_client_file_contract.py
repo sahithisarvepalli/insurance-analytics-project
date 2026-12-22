@@ -149,3 +149,19 @@ def test_provider_flag_must_be_yes_or_no(tmp_path):
         ClientFileError, match="'in_network' has 1 value\\(s\\) that are not a flag"
     ):
         load_client_data(str(path))
+
+
+def test_repeated_claim_id_is_reported(tmp_path):
+    claims = _good_claims()
+    claims["claim_no"] = ["C1", "C2", " C1"]
+    with pytest.raises(
+        ClientFileError, match=r"'claim_id' repeats .* 1 row\(s\) \(line 4: ' C1'\)"
+    ):
+        _load(tmp_path, claims)
+
+
+def test_blank_claim_ids_are_not_repeats(tmp_path):
+    claims = _good_claims()
+    claims["claim_no"] = ["C1", "", ""]
+    result, _ = _load(tmp_path, claims)
+    assert len(result["claims"]) == 3

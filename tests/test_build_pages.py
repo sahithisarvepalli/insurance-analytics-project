@@ -50,6 +50,7 @@ _GOOD_CHECKS = {
     "null_member_pk": 0,
     "null_provider_pk": 0,
     "null_date_pk": 0,
+    "unmatched_totals": 0,
     "status": "ok",
 }
 
@@ -225,7 +226,7 @@ def test_diagnostics_open_only_with_the_passkey():
 
     assert "fact_claims" in diagnostics
     assert "counts match" in diagnostics
-    assert "10 of 10 passed" in diagnostics
+    assert "11 of 11 passed" in diagnostics
     with pytest.raises(InvalidTag):
         decrypt_diagnostics(blob, "wrong-passkey")
 

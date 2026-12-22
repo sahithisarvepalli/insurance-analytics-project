@@ -55,6 +55,9 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 - a claim has no matching member, provider or date
 - a dimension key is NULL
 
+It also fails if the claim count or paid total in `fact_claims` or any transform CSV differs from
+PostgreSQL (`unmatched_totals`).
+
 ## Client file rules
 
 `client_ingest.py` checks each client CSV after renaming its columns. A file that breaks a rule stops
@@ -65,6 +68,7 @@ the load with an error naming the client, the file and each column.
 | Required claim columns | `member_id`, `provider_id`, `service_date`, `diagnosis_code`, `procedure_code`, `paid_amount`. No blanks, and no defaults allowed in the YAML |
 | No unknown columns | Map each extra column, or list it under `ignore_columns` |
 | Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
+| No repeated claims | If the file has a `claim_id`, no two rows may share one |
 | Code width | Diagnosis and procedure codes over 8 characters are refused, not cut |
 
 Members and providers are derived from the claims file when a client sends no separate files.
@@ -90,8 +94,10 @@ Members and providers are derived from the claims file when a client sends no se
   separate transactions. A failed insert leaves tables empty or part-loaded.
 - **Kaggle files are not checked for layout changes.** Missing columns get defaults: service date
   2023-01-01, diagnosis Z00, procedure 99213.
-- **No reconciliation gate.** Row counts per stage are shown on the diagnostics page but do not stop
-  a run.
+- **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
+  with the source CSV.
+- **Repeated claims are caught only by `claim_id`.** A client file without that column, or a Kaggle file,
+  can still hold the same claim twice.
 - **No history.** Each run is a full refresh, so `dim_member` holds only the latest values.
 - **Age is days // 365.** Ignoring leap days makes a member a year older a few days early.
 

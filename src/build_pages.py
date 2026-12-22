@@ -69,7 +69,7 @@ _TRANSFORM_FILES = (
     "diagnosis_summary.csv",
 )
 
-# The quality checks in src/dw_load.run_quality_checks, in plain words.
+# The quality checks src/dw_load.py runs before it commits, in plain words.
 # Each entry: (key in dw_quality.json, label, rule). Rule "zero" means the
 # value must be 0; rule "positive" means the table must not be empty.
 QUALITY_CHECKS = (
@@ -83,6 +83,7 @@ QUALITY_CHECKS = (
     ("null_member_pk", "No NULL keys in dim_member", "zero"),
     ("null_provider_pk", "No NULL keys in dim_provider", "zero"),
     ("null_date_pk", "No NULL keys in dim_date", "zero"),
+    ("unmatched_totals", "Claim counts and paid totals match at every stage", "zero"),
 )
 
 
@@ -319,8 +320,8 @@ def _stage_rows(client: dict) -> str:
 def _count_compare(client: dict) -> str:
     """Show claim counts side by side at each stage.
 
-    This is a visible comparison only. It does not stop the pipeline when
-    the numbers differ; an automatic reconciliation gate is not built yet.
+    For display only. The warehouse load is what stops a run whose totals
+    differ (src/dw_load.unmatched_totals).
     """
     pg_claims = client.get("postgres", {}).get("claim")
     kpi_claims = client.get("transform", {}).get("claims_in_kpis")

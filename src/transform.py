@@ -54,6 +54,9 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
     df = pd.read_sql(q, eng, parse_dates=["service_date", "dob", "effective_date"])
     logger.info("Loaded %d joined rows", len(df))
 
+    # Same label the load step uses, so claims with no region stay in every output.
+    df["member_region"] = df["member_region"].fillna("Unknown")
+
     # Derivations
     df["age"] = age_on(df["dob"], as_of)
     df["age_band"] = pd.cut(
@@ -76,7 +79,7 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
     # Monthly summary — claim counts and paid totals by calendar month / region / network
     df["month"] = df["service_date"].dt.to_period("M").dt.to_timestamp()
     monthly = (
-        df.groupby(["month", "member_region", "in_network"])
+        df.groupby(["month", "member_region", "in_network"], dropna=False)
         .agg(claims=("claim_id", "count"), paid_total=(_PAID_AMOUNT_COL, "sum"))
         .reset_index()
     )
