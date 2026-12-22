@@ -37,7 +37,7 @@ def main():
     )
 
     # Sample model metrics
-    model_metrics = pd.DataFrame({"metric": ["LogisticRegression accuracy: 0.8200"]})
+    model_metrics = pd.DataFrame({"measure": ["AUC"], "result": ["0.82"]})
 
     os.makedirs("outputs", exist_ok=True)
     with pd.ExcelWriter("outputs/report.xlsx", engine="openpyxl") as writer:

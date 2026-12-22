@@ -152,17 +152,12 @@ def _transform_stats(output_dir: str) -> dict:
 
 
 def _model_stats(output_dir: str) -> dict:
-    """Read the one-line model metric, e.g. 'LogisticRegression accuracy: 0.6082'."""
-    path = os.path.join(output_dir, "model_metrics.txt")
+    """Read the first model measure: the AUC, or that no model was trained."""
+    path = os.path.join(output_dir, "model_metrics.csv")
     if not os.path.exists(path):
         return {}
-    with open(path, encoding="utf-8") as fh:
-        line = fh.read().strip()
-    label, _, value = line.rpartition(":")
-    try:
-        return {"label": label.strip(), "score": float(value)}
-    except ValueError:
-        return {"label": line}
+    first = pd.read_csv(path, dtype=str).iloc[0]
+    return {"label": first["measure"], "result": first["result"]}
 
 
 def _quality_stats(output_dir: str) -> dict:
@@ -303,7 +298,7 @@ def _stage_rows(client: dict) -> str:
             "3. Model",
             "Logistic regression flags likely high-cost members",
             escape(model.get("label", "–"))
-            + (f": <strong>{model['score']:.4f}</strong>" if "score" in model else ""),
+            + (f": <strong>{escape(model['result'])}</strong>" if model else ""),
         ),
         (
             "4. Warehouse",
@@ -778,7 +773,7 @@ def _without_timestamps(value):
 def compute_fingerprint(artifacts_dir: str, site_sources: tuple[str, ...] = SITE_SOURCES) -> str:
     """Return a SHA-256 of everything the published site is built from.
 
-    Covers each client's transform CSVs, model metric and stats (without
+    Covers each client's transform CSVs, model measures and stats (without
     timestamps), plus the source files that render the pages. Same data and
     same code give the same fingerprint, so the workflow can skip the deploy.
     The dashboard HTML itself is left out: Plotly writes random element ids,
@@ -789,7 +784,7 @@ def compute_fingerprint(artifacts_dir: str, site_sources: tuple[str, ...] = SITE
     folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
     for folder in folders:
         client = _client_from_dir(folder.name)
-        for path in sorted(folder.glob("*.csv")) + sorted(folder.glob("model_metrics.txt")):
+        for path in sorted(folder.glob("*.csv")):
             digest.update(f"{client}/{path.name}\n".encode())
             digest.update(path.read_bytes())
         stats_path = folder / STATS_FILE

@@ -6,7 +6,7 @@ Tests verify that:
 - Metric cards compute the correct weighted average paid per claim.
 - Monthly trends aggregate across the in_network dimension before plotting.
 - in_network normalisation works for bool, int, and string encodings.
-- model_metrics.txt content is HTML-escaped before insertion.
+- model_metrics.csv content is HTML-escaped before insertion.
 - client_name is HTML-escaped before insertion.
 - FileNotFoundError is raised when the Plotly JS bundle cannot be located.
 """
@@ -112,7 +112,7 @@ def _write_all_csvs(tmp_path: pathlib.Path) -> str:
     _loss_ratio_df().to_csv(tmp_path / "loss_ratio.csv", index=False)
     _network_df().to_csv(tmp_path / "network_summary.csv", index=False)
     _diagnosis_df().to_csv(tmp_path / "diagnosis_summary.csv", index=False)
-    (tmp_path / "model_metrics.txt").write_text("Accuracy: 0.87\nROC-AUC: 0.92\n", encoding="utf-8")
+    (tmp_path / "model_metrics.csv").write_text("measure,result,meaning\nAUC,0.92,x\n")
     return d
 
 
@@ -264,8 +264,10 @@ def test_client_name_is_html_escaped(tmp_path):
 
 @pytest.mark.unit
 def test_model_metrics_are_html_escaped():
-    """HTML special characters in model_metrics.txt must be escaped."""
-    html = _model_content("Metric: <b>0.87</b> & more")
+    """HTML special characters in model_metrics.csv must be escaped."""
+    html = _model_content(
+        pd.DataFrame({"measure": ["A & B"], "result": ["<b>0.87</b>"], "meaning": ["x"]})
+    )
     assert "<b>0.87</b>" not in html
     assert "&lt;b&gt;" in html
     assert "&amp;" in html

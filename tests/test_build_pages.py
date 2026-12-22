@@ -63,7 +63,7 @@ def _write_outputs(folder: pathlib.Path, claims: int = 20) -> None:
     pd.DataFrame({"month": ["2024-01"], "claims": [claims]}).to_csv(
         folder / "monthly.csv", index=False
     )
-    (folder / "model_metrics.txt").write_text("LogisticRegression accuracy: 0.6082\n")
+    (folder / "model_metrics.csv").write_text("measure,result,meaning\nAUC,0.95,x\n")
     (folder / QA_FILE).write_text(json.dumps({"generated_at": "x", "checks": _GOOD_CHECKS}))
 
 
@@ -76,7 +76,7 @@ def test_collect_stats_writes_json(tmp_path):
     assert stats["transform"]["claims_in_kpis"] == 20
     assert stats["transform"]["paid_total"] == 150.5
     assert stats["transform"]["files"] == {"kpis.csv": 2, "monthly.csv": 1}
-    assert stats["model"] == {"label": "LogisticRegression accuracy", "score": 0.6082}
+    assert stats["model"] == {"label": "AUC", "result": "0.95"}
     assert stats["quality"]["checks"]["fact_claims_count"] == 20
     assert stats["postgres"] == {}
 

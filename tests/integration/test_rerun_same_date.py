@@ -25,7 +25,7 @@ _FILES = [
     "loss_ratio.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
-    "model_metrics.txt",
+    "model_metrics.csv",
 ]
 _TABLES = ["dim_member", "dim_provider", "dim_date", "fact_claims", "summary_kpis"]
 

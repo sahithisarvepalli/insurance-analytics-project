@@ -108,9 +108,9 @@ with DAG(
 
     # kaggle_ingest feeds both transform and model (both read from PostgreSQL).
     # dw_load runs after transform (needs the CSV summary outputs) and after model
-    # (model_metrics.txt is not used by dw_load, but ensures all outputs are
+    # (model_metrics.csv is not used by dw_load, but ensures all outputs are
     # stable before the warehouse is refreshed).
-    # report runs last, after all outputs (CSVs + model_metrics.txt) are available.
+    # report runs last, after all outputs are available.
     kaggle_ingest >> [transform, model]  # pylint: disable=pointless-statement
     [transform, model] >> dw_load  # pylint: disable=pointless-statement
     dw_load >> report  # pylint: disable=pointless-statement

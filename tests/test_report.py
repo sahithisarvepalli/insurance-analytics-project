@@ -258,12 +258,10 @@ def test_report_diagnosis_summary_sheet_columns(tmp_path, monkeypatch):
 
 @pytest.mark.unit
 def test_report_model_metrics_sheet_present_when_file_exists(tmp_path, monkeypatch):
-    """Model_Metrics sheet must appear when outputs/model_metrics.txt exists."""
+    """Model_Metrics sheet must appear when outputs/model_metrics.csv exists."""
     out_dir = tmp_path / "outputs"
     out_dir.mkdir(exist_ok=True)
-    (out_dir / "model_metrics.txt").write_text(
-        "LogisticRegression accuracy: 0.8542\n", encoding="utf-8"
-    )
+    (out_dir / "model_metrics.csv").write_text("measure,result,meaning\nAUC,0.95,x\n")
     out_file = str(tmp_path / "report.xlsx")
     monkeypatch.chdir(tmp_path)
     main(out_file)

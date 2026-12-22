@@ -11,7 +11,7 @@ includes the following worksheets:
 * **NetworkUtilization** — in-network vs out-of-network claim counts, costs,
   and network penetration percentages.
 * **DiagnosisSummary** — claims and costs ranked by ICD diagnosis code.
-* **Model_Metrics** — accuracy metrics from the predictive model run.
+* **Model_Metrics** — how well the model finds high-cost members it was not trained on.
 
 A worksheet or column the source file has no data for is left out. Amounts carry the
 source file's own name.
@@ -98,6 +98,7 @@ _SHEET_MAP: dict[str, str] = {
     "loss_ratio": "LossRatio",
     "network_summary": "NetworkUtilization",
     "diagnosis_summary": "DiagnosisSummary",
+    "model_metrics": "Model_Metrics",
 }
 
 _VALIDATORS = {
@@ -109,24 +110,16 @@ _VALIDATORS = {
 }
 
 
-def _load_outputs(
-    output_dir: str = "outputs",
-) -> tuple[dict[str, pd.DataFrame | None], str | None]:
-    """Read all pipeline output files from *output_dir*; return (dataframes_by_key,
-    metrics_text)."""
-    outputs: dict[str, pd.DataFrame | None] = {
+def _load_outputs(output_dir: str = "outputs") -> dict[str, pd.DataFrame | None]:
+    """Read all pipeline output files from *output_dir*, by key."""
+    return {
         "kpis": _read_output("kpis.csv", output_dir),
         "monthly": _read_output("monthly.csv", output_dir),
         "loss_ratio": _read_output("loss_ratio.csv", output_dir),
         "network_summary": _read_output("network_summary.csv", output_dir),
         "diagnosis_summary": _read_output("diagnosis_summary.csv", output_dir),
+        "model_metrics": _read_output("model_metrics.csv", output_dir),
     }
-    metrics_text: str | None = None
-    metrics_path = os.path.join(output_dir, "model_metrics.txt")
-    if os.path.exists(metrics_path):
-        with open(metrics_path, encoding="utf-8") as fh:
-            metrics_text = fh.read()
-    return outputs, metrics_text
 
 
 def _validate_outputs(outputs: dict[str, pd.DataFrame | None]) -> None:
@@ -137,11 +130,7 @@ def _validate_outputs(outputs: dict[str, pd.DataFrame | None]) -> None:
             validator(df)
 
 
-def _write_workbook(
-    xl: pd.ExcelWriter,
-    outputs: dict[str, pd.DataFrame | None],
-    metrics_text: str | None,
-) -> int:
+def _write_workbook(xl: pd.ExcelWriter, outputs: dict[str, pd.DataFrame | None]) -> int:
     """Write all data sheets to *xl*; return the number of sheets written."""
     sheets_written = 0
     for key, sheet_name in _SHEET_MAP.items():
@@ -149,11 +138,6 @@ def _write_workbook(
         if df is not None:
             df.to_excel(xl, sheet_name=sheet_name, index=False)
             sheets_written += 1
-    if metrics_text:
-        pd.DataFrame({"metric": [metrics_text]}).to_excel(
-            xl, sheet_name="Model_Metrics", index=False
-        )
-        sheets_written += 1
     if sheets_written == 0:
         pd.DataFrame({"status": ["No output data available. Run the pipeline first."]}).to_excel(
             xl, sheet_name="Summary", index=False
@@ -174,7 +158,7 @@ def main(out, output_dir: str = "outputs", client_name: str = "Insurance Analyti
     client_name:
         Client name included in the workbook filename and used for logging.
     """
-    outputs, metrics_text = _load_outputs(output_dir)
+    outputs = _load_outputs(output_dir)
     _validate_outputs(outputs)
     amount = read_amount_name(output_dir)
     outputs = {
@@ -183,7 +167,7 @@ def main(out, output_dir: str = "outputs", client_name: str = "Insurance Analyti
         if df is not None and not not_supplied(key, df)
     }
     with pd.ExcelWriter(out, engine="openpyxl") as xl:
-        _write_workbook(xl, outputs, metrics_text)
+        _write_workbook(xl, outputs)
     print(f"[{client_name}] Wrote", out)
 
 

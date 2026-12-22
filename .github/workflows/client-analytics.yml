@@ -326,10 +326,10 @@ jobs:
               lines.append(df_to_md(df) + "\n")
 
           # Model metrics
-          mm_path = os.path.join(out_dir, "model_metrics.txt")
-          if os.path.exists(mm_path):
-              with open(mm_path) as fh:
-                  lines.append("\n### 🤖 Model Metrics\n```\n" + fh.read().strip() + "\n```\n")
+          df = read("model_metrics")
+          if df is not None:
+              lines.append("\n### 🤖 Model Metrics\n")
+              lines.append(df_to_md(df) + "\n")
 
           if missing:
               lines.append("\n> Not shown, because the source file lacks the data: "

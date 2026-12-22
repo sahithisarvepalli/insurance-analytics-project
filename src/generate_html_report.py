@@ -13,7 +13,7 @@ Charts included
 * **Loss Ratio** — billed / allowed / paid amounts side-by-side with loss ratio %.
 * **Network Utilization** — pie chart of in-network vs out-of-network claims.
 * **Diagnosis Summary** — top-10 ICD codes ranked by paid total.
-* **Model Metrics** — accuracy card from the predictive model run.
+* **Model Metrics** — how well the model finds high-cost members it was not trained on.
 
 Groups with fewer than 11 claims are never shown (see ``src/privacy.py``).
 A tab is left out, and named at the top of the page, when the source file has no data
@@ -675,16 +675,17 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     return _fig_card(fig) + _hidden_note(df, shown)
 
 
-def _model_content(metrics_text: str | None) -> str:
+def _model_content(df: pd.DataFrame | None) -> str:
     """Return HTML content for the Model Metrics tab."""
-    if not metrics_text:
+    if df is None or df.empty:
         return '<div class="no-data">No model metrics available. Run src.model first.</div>'
 
-    lines = metrics_text.strip().splitlines()
+    cell = "padding:8px 16px;border-bottom:1px solid #eee;"
     rows_html = "".join(
-        f'<tr><td style="padding:8px 16px;border-bottom:1px solid #eee;">'
-        f"{html_mod.escape(line)}</td></tr>"
-        for line in lines
+        f'<tr><td style="{cell}">{html_mod.escape(str(measure))}</td>'
+        f'<td style="{cell}font-weight:700;">{html_mod.escape(str(result))}</td>'
+        f'<td style="{cell}color:#555;">{html_mod.escape(str(meaning))}</td></tr>'
+        for measure, result, meaning in df[["measure", "result", "meaning"]].to_numpy()
     )
 
     return f"""
@@ -692,7 +693,9 @@ def _model_content(metrics_text: str | None) -> str:
       <h3 style="margin-bottom:16px;color:#555;font-size:0.95rem;text-transform:uppercase;letter-spacing:0.05em;">
         Predictive Model — High-Cost Member Classification
       </h3>
-      <table style="width:100%;border-collapse:collapse;font-family:monospace;font-size:0.9rem;">
+      <p style="margin-bottom:16px;">A logistic regression predicts which members are in the top 10%
+      by total amount. It is tested on members it was not trained on.</p>
+      <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
         {rows_html}
       </table>
     </div>
@@ -739,15 +742,6 @@ _TABS = [
 ]
 
 
-def _read_metrics(output_dir: str) -> str | None:
-    """Return the text of ``model_metrics.txt`` in *output_dir*, or None if absent."""
-    metrics_path = os.path.join(output_dir, "model_metrics.txt")
-    if not os.path.exists(metrics_path):
-        return None
-    with open(metrics_path, encoding="utf-8") as fh:
-        return fh.read()
-
-
 # Each CSV tab: the summary it shows and the function that draws it.
 _CSV_TABS = {
     "kpis": ("kpis", _kpis_content),
@@ -769,7 +763,7 @@ def _build_tab_content(output_dir: str) -> tuple[dict[str, str], list[str]]:
             missing.append(tab_id)
         else:
             content[tab_id] = draw(df, amount)
-    content["model"] = _model_content(_read_metrics(output_dir))
+    content["model"] = _model_content(_read_csv("model_metrics.csv", output_dir))
     return content, missing
 
 
