@@ -46,6 +46,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from sqlalchemy import text
 
 from src.paths import safe_path
+from src.source_data import DEFAULT_AMOUNT, read_amount_name
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ QUALITY_CHECKS = (
     ("fact_claims_dup_claim_id", "No duplicate claim_id in fact_claims", "zero"),
     ("missing_member_refs", "Every claim's member exists in dim_member", "zero"),
     ("missing_provider_refs", "Every claim's provider exists in dim_provider", "zero"),
-    ("missing_date_refs", "Every claim's date exists in dim_date", "zero"),
+    ("missing_date_refs", "Every claim date the source has exists in dim_date", "zero"),
     ("null_member_pk", "No NULL keys in dim_member", "zero"),
     ("null_provider_pk", "No NULL keys in dim_provider", "zero"),
     ("null_date_pk", "No NULL keys in dim_date", "zero"),
@@ -112,7 +113,12 @@ HEALTH_WORKFLOW = "scheduled-pipeline.yml"
 
 # Source files that change how the site looks. A change to any of them gives
 # a new fingerprint, so the next run deploys even if the data is the same.
-SITE_SOURCES = ("src/build_pages.py", "src/generate_html_report.py", "src/privacy.py")
+SITE_SOURCES = (
+    "src/build_pages.py",
+    "src/generate_html_report.py",
+    "src/privacy.py",
+    "src/source_data.py",
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -178,6 +184,7 @@ def collect_stats(output_dir: str, client: str, client_name: str, engine=None) -
         "client": client,
         "client_name": client_name,
         "generated_at": _utc_now(),
+        "amount_name": read_amount_name(output_dir),
         "postgres": _postgres_counts(engine) if engine is not None else {},
         "transform": _transform_stats(output_dir),
         "model": _model_stats(output_dir),
@@ -349,6 +356,7 @@ def _client_summary(client: dict) -> str:
     claims = tr.get("claims_in_kpis")
     paid = tr.get("paid_total")
     avg = paid / claims if claims and paid is not None else None
+    amount = escape(client.get("amount_name", DEFAULT_AMOUNT))
 
     # Clients only hear about the data checks when one fails. The check list
     # itself is service-only (inside the encrypted diagnostics).
@@ -367,8 +375,8 @@ def _client_summary(client: dict) -> str:
       <div class="card-head"><h3>{name}</h3>{dashboard_link}</div>
       <div class="kpis">
         <div><span>Claims</span><strong>{_fmt(claims)}</strong></div>
-        <div><span>Total paid</span><strong>{_money(paid)}</strong></div>
-        <div><span>Average paid per claim</span><strong>{_money(avg)}</strong></div>
+        <div><span>Total {amount}</span><strong>{_money(paid)}</strong></div>
+        <div><span>Average {amount} per claim</span><strong>{_money(avg)}</strong></div>
       </div>
       {status}
     </section>"""

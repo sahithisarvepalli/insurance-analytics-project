@@ -195,8 +195,10 @@ def run_quality_checks(dw: duckdb.DuckDBPyConnection) -> dict:
     missing_providers = _count(
         "SELECT COUNT(*) FROM fact_claims f LEFT JOIN dim_provider p ON f.provider_id = p.provider_id WHERE p.provider_id IS NULL"
     )
+    # A source with no dates at all leaves every date_key empty. A few empty ones are an error.
     missing_dates = _count(
-        "SELECT COUNT(*) FROM fact_claims f LEFT JOIN dim_date d ON f.date_key = d.date_key WHERE d.date_key IS NULL"
+        "SELECT COUNT(*) FROM fact_claims f LEFT JOIN dim_date d ON f.date_key = d.date_key "
+        "WHERE d.date_key IS NULL AND (SELECT COUNT(date_key) FROM fact_claims) > 0"
     )
     results["missing_member_refs"] = missing_members
     results["missing_provider_refs"] = missing_providers

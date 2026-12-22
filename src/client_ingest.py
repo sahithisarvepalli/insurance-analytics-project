@@ -13,15 +13,14 @@ Usage
          claims:
            charge_amt: paid_amount
            patient_id: member_id
-       defaults:            # optional columns only; required ones must be in the file
-         claims:
-           billed_amount: 0.0
        ignore_columns:      # source columns to drop on purpose (anything else unmapped fails)
          claims: [copay_amt]
        date_format: "%d/%m/%Y"   # optional; default ISO8601 (2023-01-31)
 
    A file with a missing required column, an unexpected column, a value of the
    wrong type or a repeated ``claim_id`` raises ``ClientFileError`` naming the client, file and column.
+
+   An optional column the client does not send stays empty.
 
 2. Run the loader::
 
@@ -41,6 +40,7 @@ from .kaggle_ingest import (
     _validate_member_fk,
     _validate_provider_fk,
 )
+from .source_data import amount_name
 
 logger = logging.getLogger(__name__)
 
@@ -108,9 +108,9 @@ class ClientFileError(ValueError):
 
 def _parse_client_config(
     config_path: str,
-) -> tuple[str, str, dict, dict, dict, dict]:
+) -> tuple[str, str, dict, dict, dict]:
     """Read *config_path* and return
-    ``(client_id, client_name, files, col_maps, user_defaults, options)``.
+    ``(client_id, client_name, files, col_maps, options)``.
 
     ``options`` holds ``ignore_columns`` (``{role: [col, ...]}``, default empty) and
     ``date_format`` (default ``"ISO8601"``).
@@ -118,7 +118,7 @@ def _parse_client_config(
     Raises
     ------
     ValueError
-        If ``client_id`` or ``files`` is missing from the config.
+        If ``client_id`` or ``files`` is missing, or the config sets ``defaults``.
     """
     with open(config_path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
@@ -135,8 +135,11 @@ def _parse_client_config(
     client_name: str = cfg.get("client_name", client_id)
     files: dict = cfg.get("files", {})
     col_maps: dict = cfg.get("column_map", {})
-    user_defaults: dict = cfg.get("defaults", {})
-    _check_defaults(config_path, user_defaults)
+    if cfg.get("defaults"):
+        raise ValueError(
+            f"Client config '{config_path}' sets 'defaults'. Values must come from the "
+            "client's file; a column the client does not send stays empty."
+        )
     options = {
         "ignore_columns": cfg.get("ignore_columns") or {},
         "date_format": cfg.get("date_format", "ISO8601"),
@@ -148,18 +151,7 @@ def _parse_client_config(
             "At minimum, a 'claims' file must be configured."
         )
 
-    return client_id, client_name, files, col_maps, user_defaults, options
-
-
-def _check_defaults(config_path: str, user_defaults: dict) -> None:
-    """Refuse a default for a required column: those must come from the client's file."""
-    for role, defaults in user_defaults.items():
-        made_up = sorted(set(defaults or {}) & set(_REQUIRED.get(role, {})))
-        if made_up:
-            raise ValueError(
-                f"Client config '{config_path}' sets defaults for required {role} column(s) "
-                f"{made_up}. Required columns must come from the client's file."
-            )
+    return client_id, client_name, files, col_maps, options
 
 
 def _bad_rows(series: pd.Series, kind: str, date_format: str) -> pd.Series:
@@ -233,15 +225,13 @@ def _load_client_role_files(
     client_id: str,
     files: dict,
     col_maps: dict,
-    user_defaults: dict,
     options: dict | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Read each configured CSV, map its columns, and check it against the file contract.
 
     A file fails loudly instead of being patched up:
 
-    - **missing column**: a required column is absent after mapping. Required
-      columns cannot be given a default (see ``_check_defaults``).
+    - **missing column**: a required column is absent after mapping.
     - **extra column**: a column that is not mapped, not a standard name and not
       listed under ``ignore_columns`` for that role. A new column usually means
       the client changed its layout, so someone should look before loading.
@@ -260,8 +250,6 @@ def _load_client_role_files(
         ``{role: filepath}`` pairs, e.g. ``{"claims": "data/clients/acme/claims.csv"}``.
     col_maps:
         Per-role column rename maps ``{role: {src_col: tgt_col}}``.
-    user_defaults:
-        Per-role default values for *optional* columns ``{role: {col: value}}``.
     options:
         ``ignore_columns`` (``{role: [col, ...]}``, source columns to drop on
         purpose) and ``date_format`` (default ``"ISO8601"``, which accepts
@@ -289,9 +277,6 @@ def _load_client_role_files(
         problems = _unknown_columns(df, role, col_maps.get(role, {}), ignored)
         df = df.drop(columns=[c for c in df.columns if c in ignored])
         df = df.rename(columns=col_maps.get(role, {}))
-        for col, value in user_defaults.get(role, {}).items():
-            if col not in df.columns:
-                df[col] = value
         problems += _check_contract(df, role, date_format)
         if problems:
             raise ClientFileError(client_id, filepath, problems)
@@ -326,6 +311,12 @@ def _cast(df: pd.DataFrame, role: str, date_format: str) -> pd.DataFrame:
     return df
 
 
+def client_amount_name(config_path: str) -> str:
+    """Return the client's own name for the paid amount, such as ``charge amt``."""
+    col_maps = _parse_client_config(config_path)[3]
+    return amount_name(col_maps.get("claims", {}))
+
+
 def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
     """Load and map a client's CSV files to the pipeline schema.
 
@@ -352,12 +343,10 @@ def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
     ClientFileError
         If a file has a missing, extra or wrongly typed column, or repeats a claim_id.
     """
-    client_id, client_name, files, col_maps, user_defaults, options = _parse_client_config(
-        config_path
-    )
+    client_id, client_name, files, col_maps, options = _parse_client_config(config_path)
     logger.info("Loading data for client '%s' (%s)", client_name, client_id)
 
-    result = _load_client_role_files(client_id, files, col_maps, user_defaults, options)
+    result = _load_client_role_files(client_id, files, col_maps, options)
 
     if "claims" not in result:
         raise ValueError(

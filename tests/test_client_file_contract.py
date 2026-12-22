@@ -44,7 +44,6 @@ def _load(tmp_path, claims: pd.DataFrame, **extra_cfg):
         "client_id": "acme",
         "files": {"claims": str(csv)},
         "column_map": {"claims": _MAP},
-        "defaults": {"claims": {"billed_amount": 0.0}},
         **extra_cfg,
     }
     path = tmp_path / "acme.yaml"
@@ -116,12 +115,13 @@ def test_all_problems_reported_together(tmp_path):
     assert len(err.value.problems) == 3
 
 
-def test_default_for_required_column_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="Required columns must come from the client's file"):
+def test_defaults_are_refused(tmp_path):
+    claims = _good_claims()
+    with pytest.raises(ValueError, match="Values must come from the client's file"):
         _load(
             tmp_path,
-            _good_claims(),
-            defaults={"claims": {"service_date": "2023-01-01"}},
+            claims,
+            defaults={"claims": {"billed_amount": 0.0}},
         )
 
 

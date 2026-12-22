@@ -29,7 +29,7 @@ and claims in separate transactions. So:
    `_VARCHAR_LIMITS` (too long is cut).
 3. `src/client_ingest.py`: add it to `_REQUIRED` or `_OPTIONAL`, or client files that contain it are
    rejected.
-4. `src/kaggle_ingest.py`: add a default to `_SCHEMA_DEFAULTS` if Kaggle data lacks it.
+4. If a source lacks it, leave it empty. Never add a default value.
 5. If the warehouse needs it, edit `src/sql/ddl_dw.sql` and the matching `load_*` function in
    `src/dw_load.py`. Delete old `.duckdb` files, because `CREATE TABLE IF NOT EXISTS` does not change
    them.

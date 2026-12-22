@@ -32,6 +32,7 @@ on:
       - "src/build_pages.py"
       - "src/generate_html_report.py"
       - "src/privacy.py"
+      - "src/source_data.py"
       - "config/clients/**"
       - ".github/workflows/scheduled-pipeline.yml"
       - ".github/workflows/client-analytics.yml"

@@ -10,7 +10,7 @@ Usage
    Or place ``~/.kaggle/kaggle.json`` (downloaded from kaggle.com → Account → API).
 
 2. Configure the dataset in ``config/kaggle.yaml`` (select ``active_dataset`` and fill
-   the matching ``column_map`` / ``defaults`` entries).
+   the matching ``column_map`` entries). Schema columns the source lacks stay empty.
 
 3. Run the loader::
 
@@ -29,37 +29,11 @@ import pandas as pd
 import yaml
 
 from .run_date import resolve_run_date
+from .source_data import amount_name
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = "config/kaggle.yaml"
-
-# ────────────────────────────────────────────────────────────────────────────
-# Schema-level defaults injected when a required column is absent in the source
-# ────────────────────────────────────────────────────────────────────────────
-_SCHEMA_DEFAULTS: dict[str, dict] = {
-    "members": {
-        "person_id": None,
-        "gender": "U",
-        "region": "Unknown",
-        "effective_date": "2023-01-01",
-        "termination_date": None,
-    },
-    "providers": {
-        "specialty": "Unknown",
-        "in_network": True,
-        "region": "Unknown",
-    },
-    "claims": {
-        "billed_amount": 0.0,
-        "allowed_amount": 0.0,
-        "place_of_service": "Office",
-        "procedure_code": "99213",
-        "service_date": "2023-01-01",
-        "diagnosis_code": "Z00",
-    },
-}
-
 
 # ────────────────────────────────────────────────────────────────────────────
 # Credential helpers
@@ -122,45 +96,6 @@ def download_dataset(owner: str, dataset: str, dest_dir: str = "data/kaggle") ->
 
 
 # ────────────────────────────────────────────────────────────────────────────
-# Mapping helpers
-# ────────────────────────────────────────────────────────────────────────────
-
-
-def _apply_mapping(df: pd.DataFrame, col_map: dict, defaults: dict) -> pd.DataFrame:
-    """Rename columns per *col_map* and inject *defaults* for absent columns.
-
-    Parameters
-    ----------
-    df:
-        Source DataFrame loaded from the Kaggle file.
-    col_map:
-        ``{source_column: target_column}`` rename pairs.  Only columns that
-        are present in *df* are renamed; extra entries are silently ignored.
-    defaults:
-        ``{column_name: value}`` pairs added when the column is absent.
-        Values may be scalars or callables that accept the DataFrame length.
-
-    Returns
-    -------
-    pd.DataFrame
-        Transformed copy of *df*.
-    """
-    rename = {src: tgt for src, tgt in col_map.items() if src in df.columns}
-    df = df.rename(columns=rename)
-    for col, val in defaults.items():
-        if col not in df.columns:
-            if callable(val):
-                try:
-                    df[col] = val(len(df))
-                except TypeError:
-                    # Fall back to zero-argument callables for backward compatibility.
-                    df[col] = val()
-            else:
-                df[col] = val
-    return df
-
-
-# ────────────────────────────────────────────────────────────────────────────
 # Derivation helpers (used when members / providers are not in the dataset)
 # ────────────────────────────────────────────────────────────────────────────
 
@@ -172,7 +107,7 @@ def _derive_members(
 
     When the claims data contains demographic columns produced by Kaggle column
     mapping (``age``, ``gender``, ``region``) those values are used directly.
-    Otherwise, schema-level defaults are applied.  No random data is generated.
+    Columns the source does not have stay empty.
     """
     unique_claims = claims_df.drop_duplicates(subset=["member_id"]).reset_index(drop=True)
     member_ids = unique_claims["member_id"].values
@@ -188,8 +123,8 @@ def _derive_members(
     else:
         dob = pd.Series([pd.NaT] * len(unique_claims))
 
-    gender = unique_claims["gender"].values if "gender" in unique_claims.columns else "U"
-    region = unique_claims["region"].values if "region" in unique_claims.columns else "Unknown"
+    gender = unique_claims["gender"].values if "gender" in unique_claims.columns else None
+    region = unique_claims["region"].values if "region" in unique_claims.columns else None
 
     return pd.DataFrame(
         {
@@ -198,7 +133,7 @@ def _derive_members(
             "dob": dob.values,
             "gender": gender,
             "region": region,
-            "effective_date": pd.Timestamp("2023-01-01"),
+            "effective_date": pd.NaT,
             "termination_date": pd.NaT,
         }
     )
@@ -207,16 +142,15 @@ def _derive_members(
 def _derive_providers(claims_df: pd.DataFrame) -> pd.DataFrame:
     """Build a *providers* DataFrame from unique ``provider_id`` values in claims.
 
-    Typical Kaggle insurance datasets do not contain provider-level attributes; schema defaults are
-    applied.  No random data is generated.
+    A claims file has no provider attributes, so they stay empty.
     """
     provider_ids = claims_df["provider_id"].dropna().unique()
     return pd.DataFrame(
         {
             "provider_id": provider_ids,
-            "specialty": "Unknown",
-            "in_network": True,
-            "region": "Unknown",
+            "specialty": None,
+            "in_network": None,
+            "region": None,
         }
     )
 
@@ -229,8 +163,8 @@ def _derive_providers(claims_df: pd.DataFrame) -> pd.DataFrame:
 def _parse_dataset_config(
     config_path: str,
     active_dataset: str | None = None,
-) -> tuple[str, str, str, dict, dict, dict]:
-    """Read *config_path* and return ``(owner, dataset, dest_dir, files, col_maps, user_defaults)``.
+) -> tuple[str, str, str, dict, dict]:
+    """Read *config_path* and return ``(owner, dataset, dest_dir, files, col_maps)``.
 
     Parameters
     ----------
@@ -264,8 +198,13 @@ def _parse_dataset_config(
     dest_dir: str = dataset_cfg.get("dest_dir", f"data/kaggle/{active}")
     files: dict = dataset_cfg.get("files", {})
     col_maps: dict = dataset_cfg.get("column_map", {})
-    user_defaults: dict = dataset_cfg.get("defaults", {})
-    return owner, dataset, dest_dir, files, col_maps, user_defaults
+    return owner, dataset, dest_dir, files, col_maps
+
+
+def kaggle_amount_name(config_path: str, active_dataset: str | None = None) -> str:
+    """Return the dataset's own name for the paid amount, such as ``billing amount``."""
+    col_maps = _parse_dataset_config(config_path, active_dataset)[4]
+    return amount_name(col_maps.get("claims", {}))
 
 
 def _needs_download(dest_dir: str, files: dict) -> bool:
@@ -283,7 +222,6 @@ def _load_role_files(
     dest_dir: str,
     files: dict,
     col_maps: dict,
-    user_defaults: dict,
 ) -> dict[str, pd.DataFrame]:
     """Read each configured file into a DataFrame and apply column mapping."""
     result: dict[str, pd.DataFrame] = {}
@@ -294,9 +232,7 @@ def _load_role_files(
                 f"Expected file '{filename}' not found at '{path}'. "
                 "Check the 'files' section in config/kaggle.yaml."
             )
-        df = pd.read_csv(path)
-        merged_defaults = {**_SCHEMA_DEFAULTS.get(role, {}), **user_defaults.get(role, {})}
-        df = _apply_mapping(df, col_maps.get(role, {}), merged_defaults)
+        df = pd.read_csv(path).rename(columns=col_maps.get(role, {}))
         result[role] = df
         logger.info("Loaded %d rows for role '%s' from %s", len(df), role, path)
     return result
@@ -381,7 +317,7 @@ def load_kaggle_data(
     """Download (if needed) and map a Kaggle dataset to the pipeline schema.
 
     Reads ``config_path`` (default: ``config/kaggle.yaml``) to determine which
-    dataset to use, where to cache it, and how to rename / default its columns.
+    dataset to use, where to cache it, and how to rename its columns.
 
     Parameters
     ----------
@@ -412,16 +348,14 @@ def load_kaggle_data(
     EnvironmentError
         If Kaggle credentials cannot be located.
     """
-    owner, dataset, dest_dir, files, col_maps, user_defaults = _parse_dataset_config(
-        config_path, active_dataset
-    )
+    owner, dataset, dest_dir, files, col_maps = _parse_dataset_config(config_path, active_dataset)
 
     if _needs_download(dest_dir, files):
         download_dataset(owner, dataset, dest_dir)
     else:
         logger.info("Using cached Kaggle data from %s", dest_dir)
 
-    result = _load_role_files(dest_dir, files, col_maps, user_defaults)
+    result = _load_role_files(dest_dir, files, col_maps)
 
     if "claims" not in result:
         raise ValueError(

@@ -6,10 +6,11 @@ from importlib import resources
 import pandas as pd
 from sqlalchemy import inspect, text
 
-from .client_ingest import load_client_data
-from .kaggle_ingest import load_kaggle_data
+from .client_ingest import client_amount_name, load_client_data
+from .kaggle_ingest import kaggle_amount_name, load_kaggle_data
 from .paths import safe_path
 from .run_date import add_run_date_argument
+from .source_data import store_amount_name
 from .utils import get_engine, logger
 
 _SCHEMA = "insurance"
@@ -75,7 +76,8 @@ def load_from_kaggle(
         from an age column. Defaults to ``$RUN_DATE``, else today.
     """
     dfs = load_kaggle_data(config_path, active_dataset, run_date)
-    _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"])
+    amount = kaggle_amount_name(config_path, active_dataset)
+    _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"], amount)
     logger.info("Done loading Kaggle data.")
 
 
@@ -172,12 +174,17 @@ def _insert_dataframes(
     members_df,
     providers_df,
     claims_df,
+    amount: str,
 ) -> None:
-    """Apply DDL, trim columns to schema, and insert all three DataFrames."""
+    """Apply DDL, trim columns to schema, and insert all three DataFrames.
+
+    *amount* is the source's own name for the paid amount.
+    """
     eng = get_engine()
 
     with eng.begin() as con:
         _apply_ddl(con)
+        store_amount_name(con, amount)
         member_cols = _table_columns(con, "member")
         provider_cols = _table_columns(con, "provider")
         claim_cols = _table_columns(con, "claim")
@@ -215,7 +222,8 @@ def load_from_client_csv(config_path: str) -> None:
         Path to a client YAML config file under ``config/clients/``.
     """
     dfs = load_client_data(config_path)
-    _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"])
+    amount = client_amount_name(config_path)
+    _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"], amount)
     logger.info("Done loading client CSV data from '%s'.", config_path)
 
 

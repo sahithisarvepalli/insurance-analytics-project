@@ -14,6 +14,27 @@ Artifacts are named `report-<client>-run<N>` and kept for 30 days.
 The dashboard and the run summary hide groups with fewer than 11 claims
 ([why](small-cell-suppression.md)). The artifact files keep every group.
 
+## Missing columns
+
+A column the source file lacks stays empty in PostgreSQL, the CSVs and the warehouse. The dashboard, the
+workbook and the run summary leave out empty columns. They leave out a whole report when its subject is
+empty, and the dashboard and run summary name what is missing:
+
+| Report | Needs |
+| ------ | ----- |
+| Monthly trends | `service_date` |
+| Loss ratio | `billed_amount` |
+| Network | `in_network` |
+| Diagnosis | `diagnosis_code` |
+
+To bring a report back, map the column in `config/kaggle.yaml` or `config/clients/<client>.yaml`.
+
+Amounts carry the source file's own name, such as "Total billing amount". The database column is still
+`paid_amount`; `load.py` stores the source name as its comment, and `transform.py` copies it to
+`amount_name.txt`.
+
+## Build locally
+
 To build reports locally, see [setup.md](setup.md#load-data). `make pipeline-local` writes the dashboard
 but not the workbook; for that, run `python -m src.report`. For SQL on the warehouse, open
 `notebooks/dw_sample_queries.ipynb`.
@@ -22,7 +43,7 @@ but not the workbook; for that, run `python -m src.report`. For SQL on the wareh
 
 The [hub page](https://sahithisarvepalli.github.io/insurance-analytics-project/) has two views:
 
-- **Public:** claims, total paid and average per claim for each client, with a link to its dashboard.
+- **Public:** claims, total amount and average per claim for each client, with a link to its dashboard.
   A banner shows if the last check failed or none has passed in 48 hours.
 - **Service login:** row counts per stage, warehouse check results and the star schema, opened with a
   passkey.

@@ -40,22 +40,11 @@ datasets:
 
     # Rename source column names to pipeline schema column names.
     # Any source column NOT listed here is passed through unchanged.
+    # Pipeline columns the source lacks stay empty, and reports leave them out.
     column_map:
       claims:
         charges: paid_amount # monetary amount → paid_amount
         sex: gender # 'sex' column   → 'gender'
-
-    # Static values injected for required pipeline columns absent in the
-    # source file.  These are merged with schema defaults; values here win.
-    defaults:
-      claims:
-        billed_amount: 0.0
-        allowed_amount: 0.0
-        place_of_service: Office
-        procedure_code: "99213"
-        service_date: "2023-01-01"
-        diagnosis_code: Z00
-        # member_id and provider_id are auto-assigned if absent
 
   # -------------------------------------------------------------------------
   # Dataset 3 — Healthcare dataset (hospital patient admissions)
@@ -81,16 +70,6 @@ datasets:
         Age: age # Age               → age
         # "Medical Condition" contains free-text names (e.g. "Hypertension")
         # which exceed the VARCHAR(8) DDL limit for diagnosis_code.
-        # It is intentionally NOT mapped here; diagnosis_code is set via
-        # defaults below so the column is populated without violating the
-        # schema constraint.
+        # It is not mapped, so diagnosis_code stays empty.
         "Date of Admission": service_date # admission dt  → service_date
         Hospital: region # hospital name     → region
-
-    defaults:
-      claims:
-        billed_amount: 0.0
-        allowed_amount: 0.0
-        place_of_service: "Hospital"
-        procedure_code: "99213"
-        diagnosis_code: "Z00" # placeholder — source has no ICD codes

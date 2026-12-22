@@ -15,6 +15,14 @@ import pytest
 
 from src.transform import run_transform
 
+
+@pytest.fixture(autouse=True)
+def _no_amount_name():
+    """The amount name comes from PostgreSQL, which these tests do not use."""
+    with patch("src.transform.export_amount_name"):
+        yield
+
+
 # ────────────────────────────────────────────────────────────────────────────
 # Fixture: minimal joined DataFrame matching the SQL query output
 # ────────────────────────────────────────────────────────────────────────────

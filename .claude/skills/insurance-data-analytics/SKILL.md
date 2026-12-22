@@ -33,16 +33,17 @@ make pipeline-local
 1. Write the CSV in `src/transform.py`.
 2. `src/dw_load.py`: load it in `load_summaries()` if the warehouse needs it.
 3. `src/report.py`: add it to `_load_outputs()`, `_SHEET_MAP` and `_VALIDATORS`.
-4. `src/generate_html_report.py`: add the chart, with small groups suppressed.
+4. `src/generate_html_report.py`: add the chart to `_TABS` and `_CSV_TABS`, with small groups suppressed.
+   If one source column is its subject, add it to `_SUBJECT` in `src/source_data.py`.
 5. `src/build_pages.py`: add the file to `_TRANSFORM_FILES`.
 6. Add tests, and update the stage table in `docs/architecture.md`.
 
 ## Add a client or dataset
 
-- **Client CSV:** copy a file in `config/clients/` and edit `column_map`. Required columns cannot have
-  defaults. Map an age column, and use numeric member IDs unless there is a members file.
+- **Client CSV:** copy a file in `config/clients/` and edit `column_map`. The config cannot set
+  default values. Map an age column, and use numeric member IDs unless there is a members file.
 - **Kaggle dataset:** add it under `datasets` in `config/kaggle.yaml`, then load it with
-  `python -m src.load --kaggle-dataset <name>`. Missing columns get defaults silently, so check the
-  loaded rows.
+  `python -m src.load --kaggle-dataset <name>`. Columns the source lacks stay empty, and reports
+  that need them are left out ([reports.md](../../../docs/reports.md#missing-columns)).
 - **Nightly run:** follow "Add a client to the nightly run" in
   [orchestration.md](../../../docs/orchestration.md#github-actions).

@@ -29,9 +29,3 @@ column_map:
     charge_amt: paid_amount # billed charge amount    → paid_amount
     sex: gender # sex field               → gender
     patient_state: region # state abbreviation      → region
-
-defaults:
-  claims:
-    billed_amount: 0.0
-    allowed_amount: 0.0
-    place_of_service: "Office"

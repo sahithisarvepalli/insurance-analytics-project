@@ -7,6 +7,7 @@ import pandas as pd
 
 from .paths import safe_path
 from .run_date import add_run_date_argument, age_on, resolve_run_date
+from .source_data import export_amount_name
 from .utils import get_engine, logger
 
 _PAID_AMOUNT_COL = "paid_amount"
@@ -54,7 +55,11 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
     df = pd.read_sql(q, eng, parse_dates=["service_date", "dob", "effective_date"])
     logger.info("Loaded %d joined rows", len(df))
 
-    # Same label the load step uses, so claims with no region stay in every output.
+    # pandas reads a column with no values as objects; amounts must be numbers to be summed.
+    df[_BILLED_AMOUNT_COL] = pd.to_numeric(df[_BILLED_AMOUNT_COL])
+    df[_ALLOWED_AMOUNT_COL] = pd.to_numeric(df[_ALLOWED_AMOUNT_COL])
+
+    # Label claims with no region, so they stay in every output.
     df["member_region"] = df["member_region"].fillna("Unknown")
 
     # Derivations
@@ -86,13 +91,14 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
 
     # Loss ratio — paid vs billed vs allowed amounts by region / network
     # Loss ratio = paid_amount / billed_amount * 100 (where billed_amount > 0)
+    # min_count=1 keeps a total empty, not 0, when the source has no such amount.
+    by_network = df.groupby(["member_region", "in_network"], dropna=False)
     loss_ratio = (
-        df.groupby(["member_region", "in_network"], dropna=False)
-        .agg(
-            claims=("claim_id", "count"),
-            billed_total=(_BILLED_AMOUNT_COL, "sum"),
-            allowed_total=(_ALLOWED_AMOUNT_COL, "sum"),
-            paid_total=(_PAID_AMOUNT_COL, "sum"),
+        by_network.agg(claims=("claim_id", "count"))
+        .assign(
+            billed_total=by_network[_BILLED_AMOUNT_COL].sum(min_count=1),
+            allowed_total=by_network[_ALLOWED_AMOUNT_COL].sum(min_count=1),
+            paid_total=by_network[_PAID_AMOUNT_COL].sum(),
         )
         .reset_index()
     )
@@ -118,18 +124,17 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
         )
         .reset_index()
     )
-    total_claims = network_summary["claims"].sum()
-    network_summary["utilization_pct"] = (network_summary["claims"] / total_claims * 100).round(2)
+    network_summary["utilization_pct"] = (network_summary["claims"] / len(df) * 100).round(2)
 
     # Diagnosis summary — claims and costs by ICD diagnosis code
+    by_diagnosis = df.groupby("diagnosis_code", dropna=False)
     diagnosis_summary = (
-        df.groupby("diagnosis_code", dropna=False)
-        .agg(
+        by_diagnosis.agg(
             claims=("claim_id", "count"),
             paid_total=(_PAID_AMOUNT_COL, "sum"),
             paid_avg=(_PAID_AMOUNT_COL, "mean"),
-            billed_total=(_BILLED_AMOUNT_COL, "sum"),
         )
+        .assign(billed_total=by_diagnosis[_BILLED_AMOUNT_COL].sum(min_count=1))
         .reset_index()
         .sort_values("paid_total", ascending=False)
     )
@@ -141,6 +146,7 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
     loss_ratio.to_csv(os.path.join(output_dir, "loss_ratio.csv"), index=False)
     network_summary.to_csv(os.path.join(output_dir, "network_summary.csv"), index=False)
     diagnosis_summary.to_csv(os.path.join(output_dir, "diagnosis_summary.csv"), index=False)
+    export_amount_name(eng, output_dir)
     logger.info(
         "Wrote %s/{kpis,monthly,loss_ratio,network_summary,diagnosis_summary}.csv",
         output_dir,
