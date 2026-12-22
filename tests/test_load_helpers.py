@@ -24,6 +24,14 @@ def test_map_to_surrogate_keeps_numeric_strings():
     assert new_fk["member_id"].tolist() == [1002, 1001]
 
 
+def test_map_to_surrogate_keeps_ids_with_leading_zeros_apart():
+    dim = pd.DataFrame({"member_id": ["007", "7"]})
+    fk = pd.DataFrame({"member_id": ["7", "007"]})
+    new_dim, new_fk = _map_to_surrogate(dim, "member_id", fk)
+    assert new_dim["member_id"].tolist() == [1, 2]
+    assert new_fk["member_id"].tolist() == [2, 1]
+
+
 def test_map_to_surrogate_numbers_string_ids_consistently():
     dim = pd.DataFrame({"provider_id": ["P01", "P02", None]})
     fk = pd.DataFrame({"provider_id": ["P02", "P01", None]})

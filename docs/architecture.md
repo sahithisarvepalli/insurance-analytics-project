@@ -37,7 +37,8 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 ## Tables
 
 **PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `provider` and
-`claim`. Text member and provider IDs are replaced with integer keys on load.
+`claim`. Text member and provider IDs are replaced with integer keys on load;
+`person_id` keeps the source's member ID.
 
 **DuckDB** ([DDL](../src/sql/ddl_dw.sql)):
 
@@ -45,7 +46,7 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 | ----- | ------ |
 | `dim_member` | `insurance.member`, plus `age_band` |
 | `dim_provider` | `insurance.provider` |
-| `dim_date` | Generated: 2010-01-01 to one year after the run date |
+| `dim_date` | Generated: 1990-01-01 to one year after the run date |
 | `fact_claims` | `insurance.claim` |
 | `summary_kpis`, `summary_monthly`, `summary_loss_ratio`, `summary_network` | The matching transform CSVs |
 
@@ -71,10 +72,17 @@ the load with an error naming the client, the file and each column.
 | Optional columns | Any other schema column. If the client does not send it, it stays empty |
 | No unknown columns | Map each extra column, or list it under `ignore_columns` |
 | Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
+| Date range | `service_date` must fall between 1990-01-01 and one year after the run date |
 | No repeated claims | If the file has a `claim_id`, no two rows may share one |
 | Code width | Diagnosis and procedure codes over 8 characters are refused, not cut |
 
 Members and providers are derived from the claims file when a client sends no separate files.
+
+These load without an error:
+
+- **Negative amounts** count as reversals and reduce the totals. The load logs how many there are.
+- **Members with no age** have no age band, and the model leaves them out. If no member has an age, the
+  model uses region and network status. With none of the three, it is not trained.
 
 ## Design decisions
 
@@ -85,17 +93,11 @@ Members and providers are derived from the claims file when a client sends no se
 | Light mapping before load, aggregation after (EtLT) | Only rows that fit the schema reach PostgreSQL |
 | PostgreSQL for loading, DuckDB for analytics | Foreign keys on load, fast columnar queries for reporting |
 | One command per stage | Each stage can be rerun, tested and scheduled alone |
-| Warehouse reload is one transaction, checked before commit | A failed load rolls back, and reports keep reading the last good one |
+| Each load is one transaction; the warehouse is checked before its commit | A failed load rolls back, and reports keep reading the last good one |
 | One run date for every stage | Rerunning a past day gives the same ages and age bands |
 
 ## Known limits
 
-- **Client files need numeric member IDs** unless a members file is supplied. IDs such as `P01` in a
-  claims-only file fail on insert, because `person_id` is a BIGINT.
-- **Client files need an age or date of birth.** Without one the load works but the model step fails on
-  missing ages. `client_a.yaml` maps neither.
-- **The PostgreSQL load is not atomic.** `load.py` drops and recreates the schema, then inserts in
-  separate transactions. A failed insert leaves tables empty or part-loaded.
 - **Kaggle files are not checked for layout changes.** If a mapped column is renamed at the
   source, it loads as empty and its report disappears without an error.
 - **Kaggle claims have made-up IDs.** Neither dataset has member or provider IDs, so each claim is its own

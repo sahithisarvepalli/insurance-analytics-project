@@ -6,7 +6,7 @@ import os
 import pandas as pd
 
 from .paths import safe_path
-from .run_date import add_run_date_argument, age_on, resolve_run_date
+from .run_date import add_run_date_argument, age_band, age_on, resolve_run_date
 from .source_data import export_amount_name
 from .utils import get_engine, logger
 
@@ -64,11 +64,7 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
 
     # Derivations
     df["age"] = age_on(df["dob"], as_of)
-    df["age_band"] = pd.cut(
-        df["age"],
-        bins=[0, 18, 30, 45, 60, 200],
-        labels=["0-18", "19-30", "31-45", "46-60", "60+"],
-    )
+    df["age_band"] = age_band(df["age"])
 
     # KPIs — claim counts, paid totals, and averages by age band / region / network
     kpis = (

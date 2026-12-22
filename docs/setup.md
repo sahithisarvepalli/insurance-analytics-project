@@ -68,7 +68,7 @@ day's files:
 RUN_DATE=2026-12-08 make pipeline-local    # or --run-date 2026-12-08 on one stage
 ```
 
-For Kaggle data, set the same `RUN_DATE` on `make kaggle-load`, which turns ages into birth dates.
+Loading turns ages into birth dates, so set the same `RUN_DATE` on `make kaggle-load` or on `src.load`.
 
 ## Tests
 

@@ -40,6 +40,7 @@ from .kaggle_ingest import (
     _validate_member_fk,
     _validate_provider_fk,
 )
+from .run_date import FIRST_DATE, last_date, resolve_run_date
 from .source_data import amount_name
 
 logger = logging.getLogger(__name__)
@@ -174,7 +175,26 @@ def _describe(series: pd.Series, mask: pd.Series) -> str:
     return ", ".join(f"line {i + 2}: {v!r}" for i, v in hits.items())
 
 
-def _check_contract(df: pd.DataFrame, role: str, date_format: str) -> list[str]:
+def _dates_out_of_range(
+    df: pd.DataFrame, date_format: str, run_date: pd.Timestamp | str | None
+) -> list[str]:
+    """Return a message if a claim is dated outside the range the warehouse covers."""
+    if "service_date" not in df.columns:
+        return []
+    dates = pd.to_datetime(df["service_date"], errors="coerce", format=date_format)
+    last = last_date(resolve_run_date(run_date))
+    outside = (dates < FIRST_DATE) | (dates > last)
+    if not outside.any():
+        return []
+    return [
+        f"column 'service_date' has {int(outside.sum())} date(s) outside {FIRST_DATE.date()} "
+        f"to {last.date()} ({_describe(df['service_date'], outside)})"
+    ]
+
+
+def _check_contract(
+    df: pd.DataFrame, role: str, date_format: str, run_date: pd.Timestamp | str | None
+) -> list[str]:
     """Return one message per broken rule for a mapped *role* frame (empty list = OK)."""
     required = _REQUIRED.get(role, {})
     kinds = {**_OPTIONAL.get(role, {}), **required}
@@ -200,7 +220,7 @@ def _check_contract(df: pd.DataFrame, role: str, date_format: str) -> list[str]:
                     f"({_describe(df[col], bad)})"
                 )
     if role == "claims":
-        problems += _repeated_claims(df)
+        problems += _repeated_claims(df) + _dates_out_of_range(df, date_format, run_date)
     return problems
 
 
@@ -226,6 +246,7 @@ def _load_client_role_files(
     files: dict,
     col_maps: dict,
     options: dict | None = None,
+    run_date: pd.Timestamp | str | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Read each configured CSV, map its columns, and check it against the file contract.
 
@@ -237,6 +258,7 @@ def _load_client_role_files(
       the client changed its layout, so someone should look before loading.
     - **wrong type**: a number or date column holds a value that does not parse,
       or a required column has blank values.
+    - **impossible date**: a claim dated before 1990 or more than a year after the run date.
     - **repeated claim**: two claims rows have the same ``claim_id``, which would
       count the claim twice.
 
@@ -254,6 +276,8 @@ def _load_client_role_files(
         ``ignore_columns`` (``{role: [col, ...]}``, source columns to drop on
         purpose) and ``date_format`` (default ``"ISO8601"``, which accepts
         ``2023-01-31`` style dates), as returned by ``_parse_client_config``.
+    run_date:
+        Date the run is for. Defaults to ``$RUN_DATE``, else today.
 
     Raises
     ------
@@ -277,7 +301,7 @@ def _load_client_role_files(
         problems = _unknown_columns(df, role, col_maps.get(role, {}), ignored)
         df = df.drop(columns=[c for c in df.columns if c in ignored])
         df = df.rename(columns=col_maps.get(role, {}))
-        problems += _check_contract(df, role, date_format)
+        problems += _check_contract(df, role, date_format, run_date)
         if problems:
             raise ClientFileError(client_id, filepath, problems)
         result[role] = _cast(df, role, date_format)
@@ -317,7 +341,9 @@ def client_amount_name(config_path: str) -> str:
     return amount_name(col_maps.get("claims", {}))
 
 
-def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
+def load_client_data(
+    config_path: str, run_date: pd.Timestamp | str | None = None
+) -> dict[str, pd.DataFrame]:
     """Load and map a client's CSV files to the pipeline schema.
 
     Reads *config_path* to determine file paths and column mappings.  Members
@@ -328,6 +354,9 @@ def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
     ----------
     config_path:
         Path to a client YAML config file (e.g. ``config/clients/client_a.yaml``).
+    run_date:
+        Date the run is for. When members are derived from an ``age`` column,
+        their date of birth is worked out back from this date.
 
     Returns
     -------
@@ -346,7 +375,7 @@ def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
     client_id, client_name, files, col_maps, options = _parse_client_config(config_path)
     logger.info("Loading data for client '%s' (%s)", client_name, client_id)
 
-    result = _load_client_role_files(client_id, files, col_maps, options)
+    result = _load_client_role_files(client_id, files, col_maps, options, run_date)
 
     if "claims" not in result:
         raise ValueError(
@@ -354,7 +383,7 @@ def load_client_data(config_path: str) -> dict[str, pd.DataFrame]:
             "Check the 'files' section in the client config."
         )
 
-    result = _ensure_claims_keys(result)
+    result = _ensure_claims_keys(result, run_date)
 
     if "members" in files:
         _validate_member_fk(result)

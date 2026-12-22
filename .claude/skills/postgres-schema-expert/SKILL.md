@@ -12,12 +12,12 @@ instead of relying on a copy. The DuckDB warehouse has its own file,
 ## How a load works
 
 `src/load.py` drops the `insurance` schema, recreates it from the DDL, then inserts members, providers
-and claims in separate transactions. So:
+and claims, all in one transaction. So:
 
-- Every load and `make db-reset` deletes all existing data. Never point them at a database you must keep.
+- Every successful load and `make db-reset` deletes all existing data. Never point them at a database you must keep.
 - There are no migrations. Edit the DDL and reload.
-- A failed insert leaves tables empty or part-loaded. Fix the cause and reload.
-- Text member and provider IDs become integer keys. `claim_id` from the source is dropped and
+- A failed load changes nothing. Fix the cause and reload.
+- Text member and provider IDs become integer keys, and `person_id` keeps the source's member ID. `claim_id` from the source is dropped and
   PostgreSQL assigns a new one.
 - DataFrame columns that are not in the table are dropped without an error.
 

@@ -117,7 +117,7 @@ def _derive_members(
     if "age" in unique_claims.columns:
         as_of = resolve_run_date(run_date)
         dob: pd.Series = as_of - pd.to_timedelta(
-            pd.to_numeric(unique_claims["age"], errors="coerce").fillna(0) * 365.25,
+            pd.to_numeric(unique_claims["age"], errors="coerce") * 365.25,
             unit="D",
         )
     else:
