@@ -1,8 +1,8 @@
 # CI
 
 `ci-postgres.yml` runs on pull requests to `main` and pushes to it that change code, tests,
-dependencies, workflows, `airflow/` or the dev container compose file. Changes to docs alone do not
-start it.
+`config/`, dependencies, workflows, `airflow/` or the dev container compose file. Changes to docs alone
+do not start it.
 
 ```
 lint ──┬── etl ──────────────┬── coverage ── sonarcloud

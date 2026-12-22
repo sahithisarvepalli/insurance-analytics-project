@@ -32,7 +32,8 @@ without a new deploy.
 
 ## How it is deployed
 
-`client-analytics.yml` builds the site after every client succeeds, on `main` only:
+`client-analytics.yml` builds the site after every client succeeds, on `main` only, and
+only from live data for all clients:
 
 1. `build_pages.py stats` saves each client's row counts and check results.
 2. `build_pages.py site` builds the hub page, with a fingerprint of the data and site code.

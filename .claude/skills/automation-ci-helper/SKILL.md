@@ -30,7 +30,7 @@ Read the doc for the part you are changing. Update it in the same PR.
   the `push` paths of `scheduled-pipeline.yml`. Otherwise the change is not deployed.
 - Keep `permissions` read-only at the top of a workflow. Give a job only what it needs.
 - Pass input values and names to scripts through `env`, not inside `run` text.
-- Never run `client-analytics.yml` by hand on `main` with default inputs. It would publish sample data.
+- Keep the `publish-dashboard` condition: only live data (`seed-db: false`) for all clients may deploy.
 - Never hide a failure with `|| true` or `continue-on-error` in a gate, or lower the coverage floor.
 - Airflow tasks run with `PIPELINE_PYTHON`. Do not install pipeline packages into Airflow's own Python.
 
