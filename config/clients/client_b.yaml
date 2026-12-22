@@ -29,9 +29,3 @@ column_map:
     gender_code: gender # gender code (M/F)       → gender
     member_age: age # member age in years     → age
     territory: region # sales territory         → region
-
-defaults:
-  claims:
-    billed_amount: 0.0
-    allowed_amount: 0.0
-    place_of_service: "Office"

@@ -31,7 +31,8 @@ transform CSVs, for its summary tables.
 | Site | `build_pages.py` | GitHub Pages site, see [reports.md](reports.md) | |
 
 Shared code: `utils.py` (database connection), `run_date.py` (the run date), `paths.py` (keeps
-command-line paths inside the repo), `privacy.py` ([small cell suppression](small-cell-suppression.md)).
+command-line paths inside the repo), `privacy.py` ([small cell suppression](small-cell-suppression.md)),
+`source_data.py` ([missing columns and amount names](reports.md#missing-columns)).
 
 ## Tables
 
@@ -52,7 +53,8 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 
 - `dim_member`, `dim_date` or `fact_claims` is empty
 - a `claim_id` repeats
-- a claim has no matching member, provider or date
+- a claim has no matching member or provider
+- a claim has no matching date, unless the source has no dates at all
 - a dimension key is NULL
 
 It also fails if the claim count or paid total in `fact_claims` or any transform CSV differs from
@@ -65,7 +67,8 @@ the load with an error naming the client, the file and each column.
 
 | Rule | Detail |
 | ---- | ------ |
-| Required claim columns | `member_id`, `provider_id`, `service_date`, `diagnosis_code`, `procedure_code`, `paid_amount`. No blanks, and no defaults allowed in the YAML |
+| Required claim columns | `member_id`, `provider_id`, `service_date`, `diagnosis_code`, `procedure_code`, `paid_amount`. No blanks, and the YAML cannot set defaults |
+| Optional columns | Any other schema column. If the client does not send it, it stays empty |
 | No unknown columns | Map each extra column, or list it under `ignore_columns` |
 | Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
 | No repeated claims | If the file has a `claim_id`, no two rows may share one |
@@ -77,6 +80,7 @@ Members and providers are derived from the claims file when a client sends no se
 
 | Decision | Why |
 | -------- | --- |
+| Missing source columns stay empty | A default would be published as if it were a finding |
 | Column maps in YAML | A new client layout is a config change, not a code change |
 | Light mapping before load, aggregation after (EtLT) | Only rows that fit the schema reach PostgreSQL |
 | PostgreSQL for loading, DuckDB for analytics | Foreign keys on load, fast columnar queries for reporting |
@@ -92,8 +96,10 @@ Members and providers are derived from the claims file when a client sends no se
   missing ages. `client_a.yaml` maps neither.
 - **The PostgreSQL load is not atomic.** `load.py` drops and recreates the schema, then inserts in
   separate transactions. A failed insert leaves tables empty or part-loaded.
-- **Kaggle files are not checked for layout changes.** Missing columns get defaults: service date
-  2023-01-01, diagnosis Z00, procedure 99213.
+- **Kaggle files are not checked for layout changes.** If a mapped column is renamed at the
+  source, it loads as empty and its report disappears without an error.
+- **Kaggle claims have made-up IDs.** Neither dataset has member or provider IDs, so each claim is its own
+  member and all claims share provider 1.
 - **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
   with the source CSV.
 - **Repeated claims are caught only by `claim_id`.** A client file without that column, or a Kaggle file,

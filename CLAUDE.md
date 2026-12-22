@@ -7,7 +7,7 @@ site. Python 3.11. GitHub Actions runs it every night.
 
 | Path | Holds | Rule |
 | --- | --- | --- |
-| `src/` | One module per stage, run as `python -m src.<stage>` | Shared code goes in `utils.py`, `run_date.py`, `paths.py` or `privacy.py` |
+| `src/` | One module per stage, run as `python -m src.<stage>` | Shared code goes in `utils.py`, `run_date.py`, `paths.py`, `privacy.py` or `source_data.py` |
 | `src/sql/` | PostgreSQL and DuckDB tables | The only place tables are defined |
 | `config/clients/` | One YAML column map per client | A new client layout is config, not code |
 | `tests/` | pytest; `integration/` tests the warehouse | |
@@ -36,6 +36,7 @@ which CI does not, and it fails.
 - Pass command-line paths through `safe_path()`.
 - Published output hides groups under 11 claims. Use `suppress_small_groups()`.
 - Fail loudly on bad data. Never fill in or cut a value to make a load pass.
+- A column the source lacks stays empty, and reports leave it out (`src/source_data.py`).
 - Warehouse changes stay inside the one transaction, and the quality checks run before the commit.
 - Never lower the 92% coverage floor or add `|| true` to a check.
 - Test edge cases and real regressions. Skip tests that only repeat the code.

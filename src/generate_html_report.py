@@ -16,6 +16,8 @@ Charts included
 * **Model Metrics** — accuracy card from the predictive model run.
 
 Groups with fewer than 11 claims are never shown (see ``src/privacy.py``).
+A tab is left out, and named at the top of the page, when the source file has no data
+for it (see ``src/source_data.py``). Amounts carry the source file's own name.
 
 Usage
 -----
@@ -37,6 +39,7 @@ import pandas as pd
 
 from .paths import safe_path
 from .privacy import MIN_CLAIMS, suppress_small_groups
+from .source_data import not_supplied, read_amount_name
 
 # Use PEP 604 union types (X | Y) instead of typing.Optional
 
@@ -61,7 +64,9 @@ _GREY = "#757575"
 
 
 def _normalize_network(value: object) -> str:
-    """Return ``'In-Network'`` or ``'Out-of-Network'`` for any in_network encoding."""
+    """Return ``'In-Network'``, ``'Out-of-Network'`` or ``'Unknown'`` for any encoding."""
+    if pd.isna(value):
+        return "Unknown"
     s = str(value).strip().lower()
     if s in ("true", "1", "yes"):
         return "In-Network"
@@ -69,7 +74,7 @@ def _normalize_network(value: object) -> str:
 
 
 def _network_color(label: str) -> str:
-    return _BLUE if label == "In-Network" else _ORANGE
+    return {"In-Network": _BLUE, "Out-of-Network": _ORANGE}.get(label, _GREY)
 
 
 # ── HTML page template ─────────────────────────────────────────────────────────
@@ -155,6 +160,7 @@ _HTML_TEMPLATE = """\
       font-size: 1rem;
       font-style: italic;
     }}
+    .left-out {{ padding: 12px 20px 0; background: #fff; color: #666; font-size: 0.85rem; }}
     footer {{
       text-align: center;
       padding: 20px;
@@ -170,6 +176,7 @@ _HTML_TEMPLATE = """\
     <small>Generated {timestamp} UTC</small>
   </header>
 
+  {left_out}
   <div class="tabs">
     {tab_buttons}
   </div>
@@ -243,30 +250,32 @@ def _hidden_note(before: pd.DataFrame, after: pd.DataFrame) -> str:
 # ── Chart builders ─────────────────────────────────────────────────────────────
 
 
-def _kpis_content(df: pd.DataFrame | None) -> str:
+def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     """Return HTML content for the KPIs tab."""
     if df is None or df.empty:
         return '<div class="no-data">No KPI data available.</div>'
 
     paid_total = df["paid_total"].sum()
     total_claims = df["claims"].sum()
+    has_network = bool(df["in_network"].notna().any())
+    label = html_mod.escape(amount)
 
     metric_html = f"""
     <div class="metric-grid">
       <div class="metric-card">
-        <div class="label">Total Paid</div>
+        <div class="label">Total {label}</div>
         <div class="value">${paid_total:,.0f}</div>
         <div class="sub">across all regions &amp; age bands</div>
       </div>
       <div class="metric-card">
         <div class="label">Total Claims</div>
         <div class="value">{total_claims:,}</div>
-        <div class="sub">all network statuses</div>
+        <div class="sub">{"all network statuses" if has_network else "all regions"}</div>
       </div>
       <div class="metric-card">
-        <div class="label">Avg Paid per Claim</div>
+        <div class="label">Average {label} per claim</div>
         <div class="value">${paid_total / max(total_claims, 1):,.2f}</div>
-        <div class="sub">Total paid / total claims</div>
+        <div class="sub">Total {label} / total claims</div>
       </div>
     </div>
     """
@@ -286,7 +295,7 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
     # Normalise in_network to a canonical label so colours are consistent
     # regardless of whether the column holds bool, int, or string values.
     df = df.copy()
-    df["_nw_label"] = df["in_network"].map(_normalize_network)
+    df["_nw_label"] = df["in_network"].map(_normalize_network) if has_network else "All claims"
     all_splits = df
     df = suppress_small_groups(all_splits, ["member_region", "_nw_label"])
     note = note or _hidden_note(all_splits, df)
@@ -296,19 +305,23 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
     fig = make_subplots(
         rows=1,
         cols=2,
-        subplot_titles=("Paid Total by Region & Network", "Claims Count by Region"),
+        subplot_titles=(
+            f"Total {label} by Region" + (" & Network" if has_network else ""),
+            "Claims Count by Region",
+        ),
         horizontal_spacing=0.12,
     )
 
-    for label in network_labels:
-        sub = df[df["_nw_label"] == label]
+    for network in network_labels:
+        sub = df[df["_nw_label"] == network]
         by_region = sub.groupby("member_region")["paid_total"].sum().reset_index()
         fig.add_trace(
             go.Bar(
-                name=label,
+                name=network,
                 x=by_region["member_region"],
                 y=by_region["paid_total"],
-                marker_color=_network_color(label),
+                marker_color=_network_color(network) if has_network else _BLUE,
+                showlegend=has_network,
             ),
             row=1,
             col=1,
@@ -339,7 +352,7 @@ def _kpis_content(df: pd.DataFrame | None) -> str:
     return metric_html + _fig_card(fig) + note
 
 
-def _monthly_content(df: pd.DataFrame | None) -> str:
+def _monthly_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     """Return HTML content for the Monthly Trends tab."""
     if df is None or df.empty:
         return '<div class="no-data">No monthly trend data available.</div>'
@@ -380,7 +393,10 @@ def _monthly_content(df: pd.DataFrame | None) -> str:
         rows=2,
         cols=1,
         shared_xaxes=True,
-        subplot_titles=(f"Monthly Paid Total {scope}", f"Monthly Claim Count {scope}"),
+        subplot_titles=(
+            f"Monthly total {html_mod.escape(amount)} {scope}",
+            f"Monthly Claim Count {scope}",
+        ),
         vertical_spacing=0.12,
     )
 
@@ -427,7 +443,7 @@ def _monthly_content(df: pd.DataFrame | None) -> str:
     return _fig_card(fig) + note
 
 
-def _loss_ratio_content(df: pd.DataFrame | None) -> str:
+def _loss_ratio_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     """Return HTML content for the Loss Ratio tab."""
     if df is None or df.empty:
         return '<div class="no-data">No loss ratio data available.</div>'
@@ -465,20 +481,17 @@ def _loss_ratio_content(df: pd.DataFrame | None) -> str:
     )
 
     has_loss_ratio = region_agg["loss_ratio_pct"].notna().any()
-    # Use > 0 (not just notna) for billed/allowed: datasets that don't carry
-    # these fields default them to 0.0, so a non-zero check accurately detects
-    # whether the source data actually contains meaningful billed/allowed amounts.
-    has_billed = (region_agg["billed_total"] > 0).any()
-    has_allowed = (region_agg["allowed_total"] > 0).any()
+    # A bar of zeros says nothing, so billed and allowed need a value above 0.
+    has_billed = bool((region_agg["billed_total"] > 0).any())
+    has_allowed = bool((region_agg["allowed_total"] > 0).any())
 
     x_labels = region_agg["member_region"].astype(str)
 
     cols = 2 if has_loss_ratio else 1
-    subplot_titles = (
-        ("Billed / Allowed / Paid by Region (Top 10)", "Loss Ratio % by Region")
-        if has_loss_ratio
-        else ("Billed / Allowed / Paid by Region (Top 10)",)
-    )
+    amount = html_mod.escape(amount.capitalize())
+    subplot_titles = ["Amounts by Region (Top 10)"]
+    if has_loss_ratio:
+        subplot_titles.append("Loss Ratio % by Region")
     fig = make_subplots(
         rows=1,
         cols=cols,
@@ -503,7 +516,7 @@ def _loss_ratio_content(df: pd.DataFrame | None) -> str:
             col=1,
         )
     fig.add_trace(
-        go.Bar(name="Paid", x=x_labels, y=region_agg["paid_total"], marker_color=_GREEN),
+        go.Bar(name=amount, x=x_labels, y=region_agg["paid_total"], marker_color=_GREEN),
         row=1,
         col=1,
     )
@@ -538,7 +551,7 @@ def _loss_ratio_content(df: pd.DataFrame | None) -> str:
     return _fig_card(fig) + note
 
 
-def _network_content(df: pd.DataFrame | None) -> str:
+def _network_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     """Return HTML content for the Network Utilization tab."""
     if df is None or df.empty:
         return '<div class="no-data">No network utilization data available.</div>'
@@ -555,7 +568,7 @@ def _network_content(df: pd.DataFrame | None) -> str:
         rows=1,
         cols=2,
         specs=[[{"type": "pie"}, {"type": "bar"}]],
-        subplot_titles=("Claims Split", "Cost & Utilization by Network"),
+        subplot_titles=("Claims Split", f"Total {html_mod.escape(amount)} by Network"),
     )
 
     fig.add_trace(
@@ -572,7 +585,7 @@ def _network_content(df: pd.DataFrame | None) -> str:
 
     fig.add_trace(
         go.Bar(
-            name="Paid Total",
+            name=f"Total {html_mod.escape(amount)}",
             x=labels,
             y=df["paid_total"],
             marker_color=colors,
@@ -595,7 +608,7 @@ def _network_content(df: pd.DataFrame | None) -> str:
     return _fig_card(fig) + _hidden_note(all_networks, df)
 
 
-def _diagnosis_content(df: pd.DataFrame | None) -> str:
+def _diagnosis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     """Return HTML content for the Diagnosis Summary tab."""
     if df is None or df.empty:
         return '<div class="no-data">No diagnosis data available.</div>'
@@ -604,12 +617,15 @@ def _diagnosis_content(df: pd.DataFrame | None) -> str:
     if shown.empty:
         return _ALL_HIDDEN
     top10 = shown.nlargest(10, "paid_total").copy()
-    top10["diagnosis_code"] = top10["diagnosis_code"].astype(str)
+    top10["diagnosis_code"] = top10["diagnosis_code"].fillna("Unknown").astype(str)
 
     fig = make_subplots(
         rows=1,
         cols=2,
-        subplot_titles=("Top 10 Diagnosis Codes — Paid Total", "Claims Count"),
+        subplot_titles=(
+            f"Top 10 Diagnosis Codes — Total {html_mod.escape(amount)}",
+            "Claims Count",
+        ),
         horizontal_spacing=0.14,
     )
 
@@ -619,7 +635,7 @@ def _diagnosis_content(df: pd.DataFrame | None) -> str:
             y=top10["diagnosis_code"],
             orientation="h",
             marker_color=_BLUE,
-            name="Paid Total",
+            name=f"Total {html_mod.escape(amount)}",
         ),
         row=1,
         col=1,
@@ -723,16 +739,29 @@ def _read_metrics(output_dir: str) -> str | None:
         return fh.read()
 
 
-def _build_tab_content(output_dir: str) -> dict[str, str]:
-    """Read the pipeline outputs in *output_dir* and return HTML for each tab."""
-    return {
-        "kpis": _kpis_content(_read_csv("kpis.csv", output_dir)),
-        "monthly": _monthly_content(_read_csv("monthly.csv", output_dir)),
-        "loss_ratio": _loss_ratio_content(_read_csv("loss_ratio.csv", output_dir)),
-        "network": _network_content(_read_csv("network_summary.csv", output_dir)),
-        "diagnosis": _diagnosis_content(_read_csv("diagnosis_summary.csv", output_dir)),
-        "model": _model_content(_read_metrics(output_dir)),
-    }
+# Each CSV tab: the summary it shows and the function that draws it.
+_CSV_TABS = {
+    "kpis": ("kpis", _kpis_content),
+    "monthly": ("monthly", _monthly_content),
+    "loss_ratio": ("loss_ratio", _loss_ratio_content),
+    "network": ("network_summary", _network_content),
+    "diagnosis": ("diagnosis_summary", _diagnosis_content),
+}
+
+
+def _build_tab_content(output_dir: str) -> tuple[dict[str, str], list[str]]:
+    """Return HTML for each tab, and the tabs the source file has no data for."""
+    amount = read_amount_name(output_dir)
+    content: dict[str, str] = {}
+    missing: list[str] = []
+    for tab_id, (summary, draw) in _CSV_TABS.items():
+        df = _read_csv(f"{summary}.csv", output_dir)
+        if not_supplied(summary, df):
+            missing.append(tab_id)
+        else:
+            content[tab_id] = draw(df, amount)
+    content["model"] = _model_content(_read_metrics(output_dir))
+    return content, missing
 
 
 def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BLUE) -> str:
@@ -758,17 +787,24 @@ def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BL
             "Install it with:  pip install 'plotly>=5.18.0,<6.0.0'"
         )
 
-    tab_content_map = _build_tab_content(output_dir)
+    tab_content_map, missing = _build_tab_content(output_dir)
+    tabs = [(tab_id, label) for tab_id, label in _TABS if tab_id in tab_content_map]
+    left_out = ""
+    if missing:
+        names = ", ".join(tab_id.replace("_", " ") for tab_id in missing)
+        left_out = (
+            f'<p class="left-out">Not shown, because the source file lacks the data: {names}.</p>'
+        )
 
     tab_buttons = "\n    ".join(
         f'<button class="tab-btn" data-tab="{tab_id}" onclick="showTab(\'{tab_id}\')">'
         f"{label}</button>"
-        for tab_id, label in _TABS
+        for tab_id, label in tabs
     )
 
     tab_panes = "\n  ".join(
         f'<div id="pane-{tab_id}" class="tab-pane">{tab_content_map[tab_id]}</div>'
-        for tab_id, _ in _TABS
+        for tab_id, _ in tabs
     )
 
     timestamp = datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M")
@@ -779,6 +815,7 @@ def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BL
         brand_color=brand_color,
         timestamp=timestamp,
         plotly_js=plotly_js,
+        left_out=left_out,
         tab_buttons=tab_buttons,
         tab_panes=tab_panes,
     )

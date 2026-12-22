@@ -9,7 +9,6 @@ import pytest
 import yaml
 
 from src.kaggle_ingest import (
-    _apply_mapping,
     _derive_members,
     _derive_providers,
     _ensure_kaggle_credentials,
@@ -57,57 +56,6 @@ def _sample_claims_with_demographics() -> pd.DataFrame:
             "place_of_service": ["Office"] * 4,
         }
     )
-
-
-# ────────────────────────────────────────────────────────────────────────────
-# _apply_mapping
-# ────────────────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.unit
-def test_apply_mapping_renames_mapped_columns():
-    df = pd.DataFrame({"charges": [100, 200], "sex": ["M", "F"]})
-    result = _apply_mapping(df, {"charges": "paid_amount", "sex": "gender"}, {})
-    assert "paid_amount" in result.columns
-    assert "gender" in result.columns
-    assert "charges" not in result.columns
-    assert "sex" not in result.columns
-
-
-@pytest.mark.unit
-def test_apply_mapping_ignores_absent_map_keys():
-    df = pd.DataFrame({"a": [1]})
-    result = _apply_mapping(df, {"nonexistent": "target"}, {})
-    assert list(result.columns) == ["a"]
-
-
-@pytest.mark.unit
-def test_apply_mapping_injects_defaults_for_absent_columns():
-    df = pd.DataFrame({"paid_amount": [100.0]})
-    result = _apply_mapping(df, {}, {"place_of_service": "Office", "diagnosis_code": "Z00"})
-    assert result["place_of_service"].iloc[0] == "Office"
-    assert result["diagnosis_code"].iloc[0] == "Z00"
-
-
-@pytest.mark.unit
-def test_apply_mapping_does_not_overwrite_existing_columns():
-    df = pd.DataFrame({"place_of_service": ["ER"]})
-    result = _apply_mapping(df, {}, {"place_of_service": "Office"})
-    assert result["place_of_service"].iloc[0] == "ER"
-
-
-@pytest.mark.unit
-def test_apply_mapping_callable_default_is_invoked():
-    df = pd.DataFrame({"a": [1, 2]})
-    result = _apply_mapping(df, {}, {"b": lambda: [10, 20]})
-    assert list(result["b"]) == [10, 20]
-
-
-@pytest.mark.unit
-def test_apply_mapping_callable_default_accepts_length():
-    df = pd.DataFrame({"a": [1, 2, 3]})
-    result = _apply_mapping(df, {}, {"b": lambda n: [0] * n})
-    assert list(result["b"]) == [0, 0, 0]
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -160,13 +108,11 @@ def test_derive_members_uses_region_column_when_present():
 
 
 @pytest.mark.unit
-def test_derive_members_falls_back_to_defaults_without_demographic_columns():
-    """Without demographic columns, dob is NaT and defaults are applied."""
+def test_derive_members_leaves_missing_demographics_empty():
     claims = _sample_claims()
     members = _derive_members(claims)
-    assert (members["gender"] == "U").all()
-    assert (members["region"] == "Unknown").all()
-    assert members["dob"].isna().all()
+    for col in ("gender", "region", "dob", "effective_date"):
+        assert members[col].isna().all(), col
 
 
 @pytest.mark.unit
@@ -205,12 +151,9 @@ def test_derive_providers_ids_match_claims():
 
 
 @pytest.mark.unit
-def test_derive_providers_uses_schema_defaults():
-    """Derived providers must use deterministic schema defaults, not random values."""
+def test_derive_providers_leaves_attributes_empty():
     providers = _derive_providers(_sample_claims())
-    assert (providers["specialty"] == "Unknown").all()
-    assert providers["in_network"].all()
-    assert (providers["region"] == "Unknown").all()
+    assert providers[["specialty", "in_network", "region"]].isna().all().all()
 
 
 @pytest.mark.unit
@@ -295,9 +238,7 @@ def test_download_dataset_raises_without_credentials(monkeypatch, tmp_path):
 # ────────────────────────────────────────────────────────────────────────────
 
 
-def _write_config(
-    tmp_path, active_dataset="test_ds", extra_files=None, col_map=None, defaults=None
-):
+def _write_config(tmp_path, active_dataset="test_ds", extra_files=None, col_map=None):
     """Write a minimal Kaggle YAML config to a temp file and return its path."""
     files = extra_files or {"claims": "claims.csv"}
     config = {
@@ -309,7 +250,6 @@ def _write_config(
                 "dest_dir": str(tmp_path / "kaggle"),
                 "files": files,
                 "column_map": col_map or {},
-                "defaults": defaults or {},
             }
         },
     }
@@ -378,16 +318,6 @@ def test_load_kaggle_data_returns_all_three_roles(tmp_path):
     cfg_path = _write_config(
         tmp_path,
         col_map={"claims": {"charges": "paid_amount", "sex": "gender"}},
-        defaults={
-            "claims": {
-                "billed_amount": 0.0,
-                "allowed_amount": 0.0,
-                "place_of_service": "Office",
-                "procedure_code": "99213",
-                "service_date": "2023-01-01",
-                "diagnosis_code": "Z00",
-            }
-        },
     )
     result = load_kaggle_data(cfg_path)
     assert set(result.keys()) == {"members", "providers", "claims"}
@@ -408,26 +338,12 @@ def test_load_kaggle_data_column_mapping_applied(tmp_path):
 
 
 @pytest.mark.unit
-def test_load_kaggle_data_defaults_injected(tmp_path):
-    dest_dir = tmp_path / "kaggle"
-    _write_claims_csv(dest_dir)
-    cfg_path = _write_config(
-        tmp_path,
-        defaults={"claims": {"place_of_service": "Inpatient"}},
-    )
-    result = load_kaggle_data(cfg_path)
-    assert (result["claims"]["place_of_service"] == "Inpatient").all()
-
-
-@pytest.mark.unit
 def test_load_kaggle_data_members_derived_when_absent(tmp_path):
     dest_dir = tmp_path / "kaggle"
     _write_claims_csv(dest_dir)
-    # Claims CSV has no member_id; provide it via defaults
     cfg_path = _write_config(
         tmp_path,
         col_map={"claims": {"charges": "paid_amount"}},
-        defaults={"claims": {"member_id": 1, "provider_id": 1}},
     )
     result = load_kaggle_data(cfg_path)
     assert "members" in result
@@ -440,7 +356,6 @@ def test_load_kaggle_data_providers_derived_when_absent(tmp_path):
     _write_claims_csv(dest_dir)
     cfg_path = _write_config(
         tmp_path,
-        defaults={"claims": {"member_id": 1, "provider_id": 1}},
     )
     result = load_kaggle_data(cfg_path)
     assert "providers" in result
@@ -512,22 +427,6 @@ def test_load_kaggle_data_derived_members_use_kaggle_demographics(tmp_path):
 
 
 @pytest.mark.unit
-def test_load_kaggle_data_derived_providers_use_schema_defaults(tmp_path):
-    """Derived providers must use deterministic schema defaults, not random values."""
-    dest_dir = tmp_path / "kaggle"
-    _write_claims_csv(dest_dir)
-    cfg_path = _write_config(
-        tmp_path,
-        defaults={"claims": {"member_id": 1, "provider_id": 1}},
-    )
-    result = load_kaggle_data(cfg_path)
-    providers = result["providers"]
-    assert (providers["specialty"] == "Unknown").all()
-    assert providers["in_network"].all()
-    assert (providers["region"] == "Unknown").all()
-
-
-@pytest.mark.unit
 def test_load_kaggle_data_fk_validation_raises_when_members_missing_member_id_column(tmp_path):
     """Explicit members file without member_id column must raise ValueError."""
     dest_dir = tmp_path / "kaggle"
@@ -540,7 +439,6 @@ def test_load_kaggle_data_fk_validation_raises_when_members_missing_member_id_co
     cfg_path = _write_config(
         tmp_path,
         extra_files={"claims": "claims.csv", "members": "members.csv"},
-        defaults={"claims": {"member_id": 1, "provider_id": 1}},
     )
     with pytest.raises(ValueError, match="member_id"):
         load_kaggle_data(cfg_path)
@@ -586,7 +484,6 @@ def test_load_kaggle_data_fk_validation_raises_when_providers_missing_provider_i
     cfg_path = _write_config(
         tmp_path,
         extra_files={"claims": "claims.csv", "providers": "providers.csv"},
-        defaults={"claims": {"member_id": 1, "provider_id": 1}},
     )
     with pytest.raises(ValueError, match="provider_id"):
         load_kaggle_data(cfg_path)

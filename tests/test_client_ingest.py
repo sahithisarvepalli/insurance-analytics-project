@@ -56,15 +56,13 @@ def test_parse_client_config_returns_all_fields(tmp_path):
         "client_name": "Acme Health",
         "files": {"claims": "some/path.csv"},
         "column_map": {"claims": {"charge_amt": "paid_amount"}},
-        "defaults": {"claims": {"billed_amount": 0.0}},
     }
     path = _write_config(tmp_path, cfg)
-    client_id, client_name, files, col_maps, user_defaults, options = _parse_client_config(path)
+    client_id, client_name, files, col_maps, options = _parse_client_config(path)
     assert client_id == "acme"
     assert client_name == "Acme Health"
     assert files == {"claims": "some/path.csv"}
     assert col_maps["claims"]["charge_amt"] == "paid_amount"
-    assert user_defaults["claims"]["billed_amount"] == 0.0
     assert options == {"ignore_columns": {}, "date_format": "ISO8601"}
 
 
@@ -123,7 +121,7 @@ _CLAIMS_MAP = {
 def test_load_client_role_files_applies_column_map(tmp_path):
     csv_path = _write_csv(tmp_path, "claims.csv", _minimal_claims_df())
     result = _load_client_role_files(
-        "acme", files={"claims": csv_path}, col_maps={"claims": _CLAIMS_MAP}, user_defaults={}
+        "acme", files={"claims": csv_path}, col_maps={"claims": _CLAIMS_MAP}
     )
     assert "paid_amount" in result["claims"].columns
     assert "diagnosis_code" in result["claims"].columns
@@ -133,26 +131,12 @@ def test_load_client_role_files_applies_column_map(tmp_path):
 
 
 @pytest.mark.unit
-def test_load_client_role_files_injects_defaults(tmp_path):
-    csv_path = _write_csv(tmp_path, "claims.csv", _minimal_claims_df())
-    result = _load_client_role_files(
-        "acme",
-        files={"claims": csv_path},
-        col_maps={"claims": _CLAIMS_MAP},
-        user_defaults={"claims": {"billed_amount": 0.0, "place_of_service": "Office"}},
-    )
-    assert result["claims"]["billed_amount"].iloc[0] == 0.0
-    assert result["claims"]["place_of_service"].iloc[0] == "Office"
-
-
-@pytest.mark.unit
 def test_load_client_role_files_raises_on_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="not found"):
         _load_client_role_files(
             "acme",
             files={"claims": str(tmp_path / "nonexistent.csv")},
             col_maps={},
-            user_defaults={},
         )
 
 
@@ -180,13 +164,6 @@ def test_load_client_data_derives_members_and_providers(tmp_path):
                 "cpt_code": "procedure_code",
                 "sex": "gender",
                 "patient_state": "region",
-            }
-        },
-        "defaults": {
-            "claims": {
-                "billed_amount": 0.0,
-                "allowed_amount": 0.0,
-                "place_of_service": "Office",
             }
         },
     }

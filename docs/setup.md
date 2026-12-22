@@ -99,7 +99,7 @@ Lint and type checks: [ci.md](ci.md#run-the-checks-locally).
 | "Database initialization failed" on first build | PostgreSQL was not ready. In the container, run `bash .devcontainer/init-db.sh`. |
 | `relation insurance.member does not exist` | No data is loaded. See [Load data](#load-data). |
 | Connection refused | Check `echo $DATABASE_URL` and `pg_isready -h db` (`-h localhost` outside the container). |
-| Dashboard says "Not shown" | Groups under 11 claims are hidden. Load the Kaggle data for a full dashboard. |
+| Dashboard says "Not shown" | Groups under 11 claims are hidden, and so are reports the source file has [no data for](reports.md#missing-columns). |
 | `make serve-dashboard` lists clients instead of one dashboard | `outputs/` has client folders. Open `outputs/dashboard.html` directly, or remove them. |
 | Every file shows as changed in git | `git config core.autocrlf input` and `git config core.fileMode false` |
 | Port 8888 or 8080 in use | `jupyter lab --port=8890`, or change the host port in `airflow/docker-compose-airflow.yml`. |

@@ -12,6 +12,9 @@ includes the following worksheets:
   and network penetration percentages.
 * **DiagnosisSummary** — claims and costs ranked by ICD diagnosis code.
 * **Model_Metrics** — accuracy metrics from the predictive model run.
+
+A worksheet or column the source file has no data for is left out. Amounts carry the
+source file's own name.
 """
 
 import argparse
@@ -20,6 +23,7 @@ import os
 import pandas as pd
 
 from .paths import safe_path
+from .source_data import not_supplied, read_amount_name, supplied_columns
 
 
 def _read_output(filename: str, output_dir: str = "outputs") -> pd.DataFrame | None:
@@ -172,6 +176,12 @@ def main(out, output_dir: str = "outputs", client_name: str = "Insurance Analyti
     """
     outputs, metrics_text = _load_outputs(output_dir)
     _validate_outputs(outputs)
+    amount = read_amount_name(output_dir)
+    outputs = {
+        key: supplied_columns(df, amount)
+        for key, df in outputs.items()
+        if df is not None and not not_supplied(key, df)
+    }
     with pd.ExcelWriter(out, engine="openpyxl") as xl:
         _write_workbook(xl, outputs, metrics_text)
     print(f"[{client_name}] Wrote", out)
