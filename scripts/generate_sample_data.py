@@ -7,8 +7,8 @@ that the CI seed (``seed_test_db.py``) uses, just at a much larger scale:
     data/sample_providers.csv  — N_PROVIDERS rows
     data/sample_claims.csv     — N_CLAIMS rows
 
-Column names match the pipeline schema exactly so ``config/clients/sample.yaml``
-needs no column_map and ``src/model.py`` needs no demographic fallback.
+Column names match the pipeline schema, so a client config that points at these
+files needs no ``column_map``.
 
 Usage
 -----

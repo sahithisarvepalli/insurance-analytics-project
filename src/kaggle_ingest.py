@@ -14,9 +14,9 @@ Usage
 
 3. Run the loader::
 
-    python -m src.load --from-kaggle
-    # or with a custom config path:
-    python -m src.load --from-kaggle --kaggle-config path/to/kaggle.yaml
+    python -m src.load
+    # or with another config file or dataset:
+    python -m src.load --kaggle-config path/to/kaggle.yaml --kaggle-dataset healthcare_admissions
 """
 
 from __future__ import annotations
@@ -387,7 +387,7 @@ def load_kaggle_data(
     ----------
     active_dataset:
         Override the ``active_dataset`` key from the YAML.  Useful for
-        selecting ``insurance_claims`` instead of the default
+        selecting ``healthcare_admissions`` instead of the default
         ``insurance_charges`` without editing the config file.
     run_date:
         Date the run is for. When members are derived from an ``age`` column,

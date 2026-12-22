@@ -2,8 +2,8 @@
 
 Schedule : daily at 06:00 UTC (configurable via AIRFLOW_PIPELINE_SCHEDULE env var)
 
-Data source: Kaggle (requires KAGGLE_USERNAME and KAGGLE_KEY env vars or
-~/.kaggle/kaggle.json).  Configure the active dataset in config/kaggle.yaml.
+Data source: Kaggle, from the files cached in data/kaggle/ (run `make kaggle-load`
+first) or downloaded if KAGGLE_USERNAME and KAGGLE_KEY are set.  Configure the active dataset in config/kaggle.yaml.
 
 Pipeline: kaggle_ingest → [transform, model] → dw_load → report
 
@@ -13,7 +13,7 @@ Pattern: This pipeline follows a hybrid EtLT approach:
   - dw_load builds a DuckDB columnar star-schema warehouse from PostgreSQL + CSV outputs (ELT)
   - report assembles all outputs into an Excel workbook
 
-The DAG is idempotent — load.py truncates before inserting.
+The DAG is idempotent — load.py drops and recreates the schema before inserting.
 """
 
 from __future__ import annotations

@@ -17,7 +17,7 @@
 # ---------------------------------------------------------------------------
 
 # Which dataset key under 'datasets' to activate for the current run.
-# Override at runtime: DATA_SOURCE=kaggle python -m src.load --from-kaggle
+# Override at runtime: python -m src.load --kaggle-dataset healthcare_admissions
 active_dataset: insurance_charges
 
 datasets:
