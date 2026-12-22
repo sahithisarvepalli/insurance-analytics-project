@@ -208,19 +208,19 @@ def test_run_transform_monthly_total_claims_matches_input():
 
 
 # ────────────────────────────────────────────────────────────────────────────
-# Loss ratio output tests
+# Paid-to-billed output tests
 # ────────────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.unit
-def test_run_transform_loss_ratio_required_columns():
-    """Loss ratio output must contain all insurance compliance reporting columns."""
+def test_run_transform_paid_to_billed_required_columns():
+    """Paid-to-billed output must contain all insurance compliance reporting columns."""
     df = _make_joined_df()
     mock_engine = MagicMock()
     captured: list[pd.DataFrame] = []
 
     def fake_to_csv(self, path, index=False):
-        if "loss_ratio" in path:
+        if "paid_to_billed" in path:
             captured.append(self)
 
     with (
@@ -231,7 +231,7 @@ def test_run_transform_loss_ratio_required_columns():
     ):
         run_transform()
 
-    assert captured, "loss_ratio.csv must be written"
+    assert captured, "paid_to_billed.csv must be written"
     lr = captured[0]
     for col in (
         "member_region",
@@ -240,21 +240,21 @@ def test_run_transform_loss_ratio_required_columns():
         "billed_total",
         "allowed_total",
         "paid_total",
-        "loss_ratio_pct",
+        "paid_to_billed_pct",
         "allowed_ratio_pct",
     ):
-        assert col in lr.columns, f"Loss ratio missing required column: {col}"
+        assert col in lr.columns, f"Paid-to-billed missing required column: {col}"
 
 
 @pytest.mark.unit
-def test_run_transform_loss_ratio_values_in_range():
-    """loss_ratio_pct must be between 0 and 100 when billed_amount > 0."""
+def test_run_transform_paid_to_billed_values_in_range():
+    """paid_to_billed_pct must be between 0 and 100 when billed_amount > 0."""
     df = _make_joined_df()
     mock_engine = MagicMock()
     captured: list[pd.DataFrame] = []
 
     def fake_to_csv(self, path, index=False):
-        if "loss_ratio" in path:
+        if "paid_to_billed" in path:
             captured.append(self)
 
     with (
@@ -266,20 +266,20 @@ def test_run_transform_loss_ratio_values_in_range():
         run_transform()
 
     lr = captured[0]
-    non_null = lr["loss_ratio_pct"].dropna()
-    assert (non_null >= 0).all(), "loss_ratio_pct must be >= 0"
-    assert (non_null <= 100).all(), "loss_ratio_pct must be <= 100"
+    non_null = lr["paid_to_billed_pct"].dropna()
+    assert (non_null >= 0).all(), "paid_to_billed_pct must be >= 0"
+    assert (non_null <= 100).all(), "paid_to_billed_pct must be <= 100"
 
 
 @pytest.mark.unit
-def test_run_transform_loss_ratio_paid_leq_billed():
+def test_run_transform_paid_to_billed_paid_leq_billed():
     """Paid total must not exceed billed total for any region/network group."""
     df = _make_joined_df()
     mock_engine = MagicMock()
     captured: list[pd.DataFrame] = []
 
     def fake_to_csv(self, path, index=False):
-        if "loss_ratio" in path:
+        if "paid_to_billed" in path:
             captured.append(self)
 
     with (
@@ -459,5 +459,5 @@ def test_run_transform_uses_custom_output_dir(tmp_path):
     written_names = {os.path.basename(p) for p in captured_paths}
     assert "kpis.csv" in written_names
     assert "monthly.csv" in written_names
-    assert "loss_ratio.csv" in written_names
+    assert "paid_to_billed.csv" in written_names
     assert "network_summary.csv" in written_names

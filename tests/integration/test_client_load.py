@@ -78,7 +78,7 @@ def test_client_file_reaches_every_stage(
     assert tuple(counts) == (10, 5)
     assert tuple(row) == first_claim
 
-    for name in ("kpis", "monthly", "loss_ratio", "network_summary", "diagnosis_summary"):
+    for name in ("kpis", "monthly", "paid_to_billed", "network_summary", "diagnosis_summary"):
         df = pd.read_csv(f"{out}/{name}.csv")
         assert (df["claims"].sum(), df["paid_total"].sum()) == (20, paid_total), name
     assert read_amount_name(out) == amount

@@ -24,7 +24,7 @@ transform CSVs, for its summary tables.
 | ----- | -------------- | ------ | -------------- |
 | Ingest | `kaggle_ingest.py`, `client_ingest.py` | DataFrames in the pipeline schema | `PROC IMPORT` |
 | Load | `load.py` | `insurance.member`, `insurance.provider`, `insurance.claim` | `LIBNAME` + `PROC SQL` |
-| Transform | `transform.py` | `kpis`, `monthly`, `loss_ratio`, `network_summary` and `diagnosis_summary` CSVs | `PROC MEANS` / `PROC SQL` |
+| Transform | `transform.py` | `kpis`, `monthly`, `paid_to_billed`, `network_summary` and `diagnosis_summary` CSVs | `PROC MEANS` / `PROC SQL` |
 | Model | `model.py` | `model_metrics.csv`: how well a logistic regression finds the top 10% of members by paid amount ([details](#the-high-cost-model)) | `PROC LOGISTIC` |
 | Warehouse | `dw_load.py` | `insurance_dw.duckdb`, `dw_quality.json` | `PROC DATASETS` |
 | Reports | `report.py`, `generate_html_report.py` | `insurance_summary.xlsx`, `dashboard.html` | `ODS EXCEL` / `ODS HTML` |
@@ -48,7 +48,7 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 | `dim_provider` | `insurance.provider` |
 | `dim_date` | Generated: 1990-01-01 to one year after the run date |
 | `fact_claims` | `insurance.claim` |
-| `summary_kpis`, `summary_monthly`, `summary_loss_ratio`, `summary_network` | The matching transform CSVs |
+| `summary_kpis`, `summary_monthly`, `summary_paid_to_billed`, `summary_network` | The matching transform CSVs |
 
 `run_quality_checks` in `dw_load.py` fails the load if:
 

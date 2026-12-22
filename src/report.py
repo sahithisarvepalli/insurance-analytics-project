@@ -6,7 +6,7 @@ includes the following worksheets:
 * **KPIs** — claim counts, paid totals, and averages segmented by age band,
   member region, and network status.
 * **Monthly** — monthly trend summary of claims and paid amounts.
-* **LossRatio** — paid, allowed, and billed amounts with derived loss ratio
+* **PaidToBilled** — paid, allowed, and billed amounts with derived paid-to-billed
   percentage and allowed ratio percentage by region and network status.
 * **NetworkUtilization** — in-network vs out-of-network claim counts, costs,
   and network penetration percentages.
@@ -41,14 +41,14 @@ _REQUIRED_KPI_COLUMNS = {
     "paid_avg",
 }
 _REQUIRED_MONTHLY_COLUMNS = {"month", "member_region", "in_network", "claims", "paid_total"}
-_REQUIRED_LOSS_RATIO_COLUMNS = {
+_REQUIRED_PAID_TO_BILLED_COLUMNS = {
     "member_region",
     "in_network",
     "claims",
     "billed_total",
     "allowed_total",
     "paid_total",
-    "loss_ratio_pct",
+    "paid_to_billed_pct",
     "allowed_ratio_pct",
 }
 _REQUIRED_NETWORK_COLUMNS = {"in_network", "claims", "paid_total", "paid_avg", "utilization_pct"}
@@ -69,11 +69,11 @@ def validate_monthly(df: pd.DataFrame) -> None:
         raise ValueError(f"Monthly output is missing required columns: {sorted(missing)}")
 
 
-def validate_loss_ratio(df: pd.DataFrame) -> None:
-    """Raise ValueError if the loss ratio DataFrame is missing required columns."""
-    missing = _REQUIRED_LOSS_RATIO_COLUMNS - set(df.columns)
+def validate_paid_to_billed(df: pd.DataFrame) -> None:
+    """Raise ValueError if the paid-to-billed DataFrame is missing required columns."""
+    missing = _REQUIRED_PAID_TO_BILLED_COLUMNS - set(df.columns)
     if missing:
-        raise ValueError(f"Loss ratio output is missing required columns: {sorted(missing)}")
+        raise ValueError(f"Paid-to-billed output is missing required columns: {sorted(missing)}")
 
 
 def validate_network_summary(df: pd.DataFrame) -> None:
@@ -95,7 +95,7 @@ def validate_diagnosis_summary(df: pd.DataFrame) -> None:
 _SHEET_MAP: dict[str, str] = {
     "kpis": "KPIs",
     "monthly": "Monthly",
-    "loss_ratio": "LossRatio",
+    "paid_to_billed": "PaidToBilled",
     "network_summary": "NetworkUtilization",
     "diagnosis_summary": "DiagnosisSummary",
     "model_metrics": "Model_Metrics",
@@ -104,7 +104,7 @@ _SHEET_MAP: dict[str, str] = {
 _VALIDATORS = {
     "kpis": validate_kpis,
     "monthly": validate_monthly,
-    "loss_ratio": validate_loss_ratio,
+    "paid_to_billed": validate_paid_to_billed,
     "network_summary": validate_network_summary,
     "diagnosis_summary": validate_diagnosis_summary,
 }
@@ -115,7 +115,7 @@ def _load_outputs(output_dir: str = "outputs") -> dict[str, pd.DataFrame | None]
     return {
         "kpis": _read_output("kpis.csv", output_dir),
         "monthly": _read_output("monthly.csv", output_dir),
-        "loss_ratio": _read_output("loss_ratio.csv", output_dir),
+        "paid_to_billed": _read_output("paid_to_billed.csv", output_dir),
         "network_summary": _read_output("network_summary.csv", output_dir),
         "diagnosis_summary": _read_output("diagnosis_summary.csv", output_dir),
         "model_metrics": _read_output("model_metrics.csv", output_dir),

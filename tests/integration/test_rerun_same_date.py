@@ -22,7 +22,7 @@ _RUN_DATE = "2026-12-08"
 _FILES = [
     "kpis.csv",
     "monthly.csv",
-    "loss_ratio.csv",
+    "paid_to_billed.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
     "model_metrics.csv",

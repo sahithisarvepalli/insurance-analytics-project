@@ -65,7 +65,7 @@ _PG_COUNT_SQL = {
 _TRANSFORM_FILES = (
     "kpis.csv",
     "monthly.csv",
-    "loss_ratio.csv",
+    "paid_to_billed.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
 )
@@ -291,7 +291,7 @@ def _stage_rows(client: dict) -> str:
         ),
         (
             "2. Transform",
-            "pandas aggregates claims into KPI, monthly, loss ratio, network and diagnosis tables",
+            "pandas aggregates claims into KPI, monthly, paid-to-billed, network and diagnosis tables",
             f"{len(files)} output tables · {_fmt(tr.get('claims_in_kpis'))} claims counted in KPIs",
         ),
         (

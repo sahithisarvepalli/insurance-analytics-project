@@ -8,9 +8,9 @@ import pytest
 from src.generate_html_report import (
     _diagnosis_content,
     _kpis_content,
-    _loss_ratio_content,
     _monthly_content,
     _network_content,
+    _paid_to_billed_content,
 )
 from src.privacy import suppress_small_groups
 
@@ -89,7 +89,7 @@ def _group_table(column: str) -> pd.DataFrame:
     ("content", "column"),
     [
         (_kpis_content, "member_region"),
-        (_loss_ratio_content, "member_region"),
+        (_paid_to_billed_content, "member_region"),
         (_diagnosis_content, "diagnosis_code"),
     ],
 )

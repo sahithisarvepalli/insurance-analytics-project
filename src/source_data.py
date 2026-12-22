@@ -22,7 +22,7 @@ DEFAULT_AMOUNT = "paid amount"
 # The column each summary is about. Without it there is nothing to report.
 _SUBJECT = {
     "monthly": "month",
-    "loss_ratio": "billed_total",
+    "paid_to_billed": "billed_total",
     "network_summary": "in_network",
     "diagnosis_summary": "diagnosis_code",
 }

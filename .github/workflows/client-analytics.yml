@@ -303,12 +303,12 @@ jobs:
               lines.append("\n### 📅 Monthly Trends (latest 6 months)\n")
               lines.append(df_to_md(df.tail(6)) + "\n")
 
-          # Loss ratio
-          df = read("loss_ratio")
+          # Paid-to-billed
+          df = read("paid_to_billed")
           if df is not None:
               df = suppress_small_groups(df, ["member_region", "in_network"])
               df = df.nlargest(MAX_ROWS, "paid_total")
-              lines.append(f"\n### 💰 Loss Ratio by Region (top {MAX_ROWS} by total {amount})\n")
+              lines.append(f"\n### 💰 Paid-to-Billed by Region (top {MAX_ROWS} by total {amount})\n")
               lines.append(df_to_md(df) + "\n")
 
           # Network utilization

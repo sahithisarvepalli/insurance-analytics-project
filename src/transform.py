@@ -85,11 +85,11 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
         .reset_index()
     )
 
-    # Loss ratio — paid vs billed vs allowed amounts by region / network
-    # Loss ratio = paid_amount / billed_amount * 100 (where billed_amount > 0)
+    # Paid-to-billed — paid vs billed vs allowed amounts by region / network
+    # Paid-to-billed = paid_amount / billed_amount * 100 (where billed_amount > 0)
     # min_count=1 keeps a total empty, not 0, when the source has no such amount.
     by_network = df.groupby(["member_region", "in_network"], dropna=False)
-    loss_ratio = (
+    paid_to_billed = (
         by_network.agg(claims=("claim_id", "count"))
         .assign(
             billed_total=by_network[_BILLED_AMOUNT_COL].sum(min_count=1),
@@ -98,14 +98,18 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
         )
         .reset_index()
     )
-    billed_positive = loss_ratio["billed_total"] > 0
-    loss_ratio["loss_ratio_pct"] = (
-        (loss_ratio["paid_total"] / loss_ratio["billed_total"].where(billed_positive) * 100)
+    billed_positive = paid_to_billed["billed_total"] > 0
+    paid_to_billed["paid_to_billed_pct"] = (
+        (paid_to_billed["paid_total"] / paid_to_billed["billed_total"].where(billed_positive) * 100)
         .where(billed_positive)
         .round(2)
     )
-    loss_ratio["allowed_ratio_pct"] = (
-        (loss_ratio["allowed_total"] / loss_ratio["billed_total"].where(billed_positive) * 100)
+    paid_to_billed["allowed_ratio_pct"] = (
+        (
+            paid_to_billed["allowed_total"]
+            / paid_to_billed["billed_total"].where(billed_positive)
+            * 100
+        )
         .where(billed_positive)
         .round(2)
     )
@@ -139,12 +143,12 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
     os.makedirs(output_dir, exist_ok=True)
     kpis.to_csv(os.path.join(output_dir, "kpis.csv"), index=False)
     monthly.to_csv(os.path.join(output_dir, "monthly.csv"), index=False)
-    loss_ratio.to_csv(os.path.join(output_dir, "loss_ratio.csv"), index=False)
+    paid_to_billed.to_csv(os.path.join(output_dir, "paid_to_billed.csv"), index=False)
     network_summary.to_csv(os.path.join(output_dir, "network_summary.csv"), index=False)
     diagnosis_summary.to_csv(os.path.join(output_dir, "diagnosis_summary.csv"), index=False)
     export_amount_name(eng, output_dir)
     logger.info(
-        "Wrote %s/{kpis,monthly,loss_ratio,network_summary,diagnosis_summary}.csv",
+        "Wrote %s/{kpis,monthly,paid_to_billed,network_summary,diagnosis_summary}.csv",
         output_dir,
     )
 

@@ -62,14 +62,14 @@ def _admissions() -> pd.DataFrame:
             _charges(),
             "charges",
             ["KPIs", "Model_Metrics"],
-            "monthly, loss ratio, network, diagnosis",
+            "monthly, paid to billed, network, diagnosis",
         ),
         (
             "healthcare_admissions/healthcare_dataset.csv",
             _admissions(),
             "billing amount",
             ["KPIs", "Monthly", "Model_Metrics"],
-            "loss ratio, network, diagnosis",
+            "paid to billed, network, diagnosis",
         ),
     ],
 )
