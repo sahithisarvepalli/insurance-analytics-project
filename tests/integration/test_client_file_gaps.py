@@ -93,6 +93,7 @@ def test_run_date_sets_the_birth_dates(empty_database, tmp_path):
 @pytest.mark.integration
 def test_failed_load_keeps_the_previous_data(empty_database, tmp_path):
     _load(tmp_path, _claims())
-    with pytest.raises(DBAPIError):  # too large for NUMERIC(12,2): fails on the last insert
-        _load(tmp_path, _claims(paid_amount=1e12))
+    too_large = _claims(paid_amount=1e12)  # over NUMERIC(12,2), so the last insert fails
+    with pytest.raises(DBAPIError):
+        _load(tmp_path, too_large)
     assert _query("SELECT COUNT(*) FROM insurance.claim") == [(40,)]
