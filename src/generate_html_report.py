@@ -39,7 +39,7 @@ import pandas as pd
 
 from .paths import safe_path
 from .privacy import MIN_CLAIMS, suppress_small_groups
-from .source_data import not_supplied, read_amount_name
+from .source_data import DEFAULT_AMOUNT, not_supplied, read_amount_name
 
 # Use PEP 604 union types (X | Y) instead of typing.Optional
 
@@ -279,7 +279,7 @@ def _kpi_cards(df: pd.DataFrame, label: str, has_network: bool) -> str:
     """
 
 
-def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
+def _kpis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
     """Return HTML content for the KPIs tab."""
     if df is None or df.empty:
         return '<div class="no-data">No KPI data available.</div>'
@@ -363,7 +363,7 @@ def _kpis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
     return metric_html + _fig_card(fig) + note
 
 
-def _monthly_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
+def _monthly_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
     """Return HTML content for the Monthly Trends tab."""
     if df is None or df.empty:
         return '<div class="no-data">No monthly trend data available.</div>'
@@ -453,7 +453,7 @@ def _monthly_content(df: pd.DataFrame | None, amount: str = "paid amount") -> st
     return _fig_card(fig) + note
 
 
-def _loss_ratio_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
+def _loss_ratio_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
     """Return HTML content for the Loss Ratio tab."""
     if df is None or df.empty:
         return '<div class="no-data">No loss ratio data available.</div>'
@@ -560,7 +560,7 @@ def _loss_ratio_content(df: pd.DataFrame | None, amount: str = "paid amount") ->
     return _fig_card(fig) + note
 
 
-def _network_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
+def _network_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
     """Return HTML content for the Network Utilization tab."""
     if df is None or df.empty:
         return '<div class="no-data">No network utilization data available.</div>'
@@ -617,7 +617,7 @@ def _network_content(df: pd.DataFrame | None, amount: str = "paid amount") -> st
     return _fig_card(fig) + _hidden_note(all_networks, df)
 
 
-def _diagnosis_content(df: pd.DataFrame | None, amount: str = "paid amount") -> str:
+def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
     """Return HTML content for the Diagnosis Summary tab."""
     if df is None or df.empty:
         return '<div class="no-data">No diagnosis data available.</div>'

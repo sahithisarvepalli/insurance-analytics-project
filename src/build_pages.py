@@ -46,7 +46,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from sqlalchemy import text
 
 from src.paths import safe_path
-from src.source_data import read_amount_name
+from src.source_data import DEFAULT_AMOUNT, read_amount_name
 
 logger = logging.getLogger(__name__)
 
@@ -356,7 +356,7 @@ def _client_summary(client: dict) -> str:
     claims = tr.get("claims_in_kpis")
     paid = tr.get("paid_total")
     avg = paid / claims if claims and paid is not None else None
-    amount = escape(client.get("amount_name", "paid amount"))
+    amount = escape(client.get("amount_name", DEFAULT_AMOUNT))
 
     # Clients only hear about the data checks when one fails. The check list
     # itself is service-only (inside the encrypted diagnostics).

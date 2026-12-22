@@ -17,7 +17,7 @@ from sqlalchemy.schema import SetColumnComment
 
 _AMOUNT_COLUMN = "paid_amount"
 _AMOUNT_FILE = "amount_name.txt"
-_DEFAULT_AMOUNT = "paid amount"
+DEFAULT_AMOUNT = "paid amount"
 
 # The column each summary is about. Without it there is nothing to report.
 _SUBJECT = {
@@ -33,7 +33,7 @@ def amount_name(claims_map: dict[str, str]) -> str:
     for source, target in claims_map.items():
         if target == _AMOUNT_COLUMN:
             return source.replace("_", " ").lower()
-    return _DEFAULT_AMOUNT
+    return DEFAULT_AMOUNT
 
 
 def store_amount_name(con: Connection, name: str) -> None:
@@ -48,14 +48,14 @@ def export_amount_name(engine: Engine, output_dir: str) -> None:
     columns = inspect(engine).get_columns("claim", schema="insurance")
     comment = next(c.get("comment") for c in columns if c["name"] == _AMOUNT_COLUMN)
     with open(os.path.join(output_dir, _AMOUNT_FILE), "w", encoding="utf-8") as fh:
-        fh.write(comment or _DEFAULT_AMOUNT)
+        fh.write(comment or DEFAULT_AMOUNT)
 
 
 def read_amount_name(output_dir: str) -> str:
     """Return the amount name saved in *output_dir*, or "paid amount" if there is none."""
     path = os.path.join(output_dir, _AMOUNT_FILE)
     if not os.path.exists(path):
-        return _DEFAULT_AMOUNT
+        return DEFAULT_AMOUNT
     with open(path, encoding="utf-8") as fh:
         return fh.read().strip()
 
