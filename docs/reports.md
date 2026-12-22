@@ -10,6 +10,9 @@ Every run of `client-analytics.yml` produces, per client:
 
 `dashboard.html` is self-contained: the Plotly bundle is embedded, so it opens offline.
 
+The dashboard and the job summary hide groups with fewer than 11 claims, see
+[small-cell-suppression.md](small-cell-suppression.md). The artifact files keep every group.
+
 ## How the site is built
 
 ```
@@ -24,7 +27,7 @@ deploy-pages (only if it changed)
 ```
 
 The fingerprint is a SHA-256 of each client's transform CSVs, model metric and stats (timestamps
-removed) plus `src/build_pages.py` and `src/generate_html_report.py`. It is stored in the page as
+removed) plus `src/build_pages.py`, `src/generate_html_report.py` and `src/privacy.py`. It is stored in the page as
 `<meta name="data-fingerprint">`. Same data and same site code means no deploy: the live site stays
 as it is. To deploy anyway, run **Scheduled Pipeline** with **force-deploy** ticked.
 
