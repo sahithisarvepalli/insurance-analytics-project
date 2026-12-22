@@ -89,6 +89,9 @@ CHECK_FIXES = {
     "null_member_pk": "Some members have a blank ID. Check the member ID mapping.",
     "null_provider_pk": "Some providers have a blank ID. Check the provider ID mapping.",
     "null_date_pk": "dim_date has a blank key. Check how claim dates are parsed.",
+    "unmatched_totals": "Some outputs have a different claim count or paid total from PostgreSQL. "
+    "The run log names them. Check whether `src/transform.py` drops claims, for example in a join "
+    "or a `groupby` on a blank value.",
 }
 
 # Checks where the count must be above zero; the rest must be exactly zero.

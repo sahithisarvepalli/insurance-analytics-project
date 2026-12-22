@@ -29,6 +29,15 @@ from .utils import get_engine, logger
 _DEFAULT_DW_PATH = "outputs/insurance_dw.duckdb"
 _DEFAULT_REPORT_DIR = "build/reports"
 
+# Every transform output splits the same claims, so each must add up to the same totals.
+_TRANSFORM_FILES = (
+    "kpis.csv",
+    "monthly.csv",
+    "loss_ratio.csv",
+    "network_summary.csv",
+    "diagnosis_summary.csv",
+)
+
 
 def _read_ddl() -> str:
     """Return the DW DDL SQL bundled with the package."""
@@ -207,6 +216,29 @@ def run_quality_checks(dw: duckdb.DuckDBPyConnection) -> dict:
     return results
 
 
+def unmatched_totals(dw: duckdb.DuckDBPyConnection, engine: Engine, output_dir: str) -> list[str]:
+    """Compare claim count and paid total in Postgres with fact_claims and each transform CSV.
+
+    Returns one message per output that differs (empty list = all match).
+    """
+    totals_sql = "SELECT COUNT(*) AS claims, COALESCE(SUM(paid_amount), 0) AS paid_total FROM "
+    source = pd.read_sql(totals_sql + "insurance.claim", engine).iloc[0]
+    claims, paid = int(source["claims"]), float(source["paid_total"])
+
+    found = {"fact_claims": dw.execute(totals_sql + "fact_claims").fetchone() or (0, 0.0)}
+    for name in _TRANSFORM_FILES:
+        df = pd.read_csv(os.path.join(output_dir, name))
+        found[name] = (df["claims"].sum(), df["paid_total"].sum())
+
+    return [
+        f"{name} has {int(n):,} claims and {float(total):,.2f} paid; "
+        f"PostgreSQL has {claims:,} and {paid:,.2f}"
+        for name, (n, total) in found.items()
+        # Paid amounts are whole cents, so under half a cent is only float rounding.
+        if int(n) != claims or abs(float(total) - paid) >= 0.005
+    ]
+
+
 class QualityCheckError(RuntimeError):
     """Raised when DW quality checks fail. Carries the counts so they can be saved."""
 
@@ -312,6 +344,10 @@ def run_dw_load(
         try:
             _load_all(dw, engine, as_of, output_dir)
             results = run_quality_checks(dw)
+            differences = unmatched_totals(dw, engine, output_dir)
+            results["unmatched_totals"] = len(differences)
+            if differences:
+                raise QualityCheckError(results, differences)
         except QualityCheckError as exc:
             dw.execute("ROLLBACK")
             # Save the failing counts first, so the failure alert can say
