@@ -201,7 +201,14 @@ def test_report_kpis_sheet_columns(tmp_path, monkeypatch):
     main(out_file)
 
     kpis_df = pd.read_excel(out_file, sheet_name="KPIs")
-    for col in ("age_band", "member_region", "in_network", "claims", "Total paid amount", "Average paid amount"):
+    for col in (
+        "age_band",
+        "member_region",
+        "in_network",
+        "claims",
+        "Total paid amount",
+        "Average paid amount",
+    ):
         assert col in kpis_df.columns, f"KPIs sheet missing column: {col}"
 
 
@@ -214,7 +221,13 @@ def test_report_loss_ratio_sheet_columns(tmp_path, monkeypatch):
     main(out_file)
 
     lr_df = pd.read_excel(out_file, sheet_name="LossRatio")
-    for col in ("member_region", "in_network", "billed_total", "Total paid amount", "loss_ratio_pct"):
+    for col in (
+        "member_region",
+        "in_network",
+        "billed_total",
+        "Total paid amount",
+        "loss_ratio_pct",
+    ):
         assert col in lr_df.columns, f"LossRatio sheet missing column: {col}"
 
 
