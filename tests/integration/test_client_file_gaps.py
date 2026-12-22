@@ -113,3 +113,10 @@ def test_member_seen_in_and_out_of_network_counts_once(empty_database, tmp_path)
     members = pd.read_sql(_FEATURE_QUERY, get_engine())
     assert members["member_id"].is_unique
     assert members["in_network"].value_counts().to_dict() == {True: 10, False: 10}
+
+
+@pytest.mark.integration
+def test_smoker_reaches_the_model(empty_database, tmp_path):
+    _load(tmp_path, _claims(smoker=["Yes", "0", None, "n"] * 10))
+    smoker = pd.read_sql(_FEATURE_QUERY, get_engine())["smoker"]
+    assert smoker.value_counts(dropna=False).to_dict() == {False: 10, True: 5, None: 5}

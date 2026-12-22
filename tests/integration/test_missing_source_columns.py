@@ -32,7 +32,7 @@ def _charges() -> pd.DataFrame:
             "sex": ["male", "female"] * 20,
             "bmi": 25.0,
             "children": 0,
-            "smoker": "no",
+            "smoker": ["yes", "no"] * 20,
             "region": ["northwest"] * 20 + ["southeast"] * 20,
             "charges": [100.0 + i for i in range(40)],
         }

@@ -106,7 +106,7 @@ def _derive_members(
     """Build a *members* DataFrame from unique ``member_id`` values in claims.
 
     When the claims data contains demographic columns produced by Kaggle column
-    mapping (``age``, ``gender``, ``region``) those values are used directly.
+    mapping (``age``, ``gender``, ``region``, ``smoker``) those values are used directly.
     Columns the source does not have stay empty.
     """
     unique_claims = claims_df.drop_duplicates(subset=["member_id"]).reset_index(drop=True)
@@ -125,6 +125,7 @@ def _derive_members(
 
     gender = unique_claims["gender"].values if "gender" in unique_claims.columns else None
     region = unique_claims["region"].values if "region" in unique_claims.columns else None
+    smoker = unique_claims["smoker"].values if "smoker" in unique_claims.columns else None
 
     return pd.DataFrame(
         {
@@ -133,6 +134,7 @@ def _derive_members(
             "dob": dob.values,
             "gender": gender,
             "region": region,
+            "smoker": smoker,
             "effective_date": pd.NaT,
             "termination_date": pd.NaT,
         }

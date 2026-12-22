@@ -65,6 +65,7 @@ def test_model_features_ignore_the_clock():
             "dob": pd.to_datetime(["1960-01-01", "1996-12-09"] * 10),
             "member_region": ["North", "South"] * 10,
             "in_network": [True, False] * 10,
+            "smoker": None,
             "paid_total": [float(i) for i in range(20)],
         }
     )

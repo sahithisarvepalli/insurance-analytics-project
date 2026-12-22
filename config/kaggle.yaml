@@ -45,6 +45,7 @@ datasets:
       claims:
         charges: paid_amount # monetary amount → paid_amount
         sex: gender # 'sex' column   → 'gender'
+        smoker: smoker # yes / no, used by the model
 
   # -------------------------------------------------------------------------
   # Dataset 3 — Healthcare dataset (hospital patient admissions)

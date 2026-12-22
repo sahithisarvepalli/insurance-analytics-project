@@ -9,11 +9,11 @@ import pytest
 
 from src.model import _build_features, _build_pipeline, run_model
 
-_FEATURES = ["age", "member_region", "in_network"]
+_FEATURES = ["age", "member_region", "in_network", "smoker"]
 
 
 def _member_frame(n: int = 600) -> pd.DataFrame:
-    """Return *n* members whose cost has nothing to do with their age, region or network."""
+    """Return *n* members whose cost has nothing to do with their age, region, network or smoking."""
     return pd.DataFrame(
         {
             "member_id": range(n),
@@ -22,6 +22,7 @@ def _member_frame(n: int = 600) -> pd.DataFrame:
             ),
             "member_region": ["North", "South", "East", "West"] * (n // 4),
             "in_network": [True, False] * (n // 2),
+            "smoker": [True, False, False, None] * (n // 4),
             "paid_total": [float(i) for i in range(n)],
         }
     )

@@ -63,8 +63,8 @@ PostgreSQL (`unmatched_totals`).
 
 ## The high-cost model
 
-`model.py` predicts which members are in the top 10% by paid total, from age, region and network status.
-A feature the source lacks is not used.
+`model.py` predicts which members are in the top 10% by paid total, from age, region, network
+status and smoking. A feature the source lacks is not used.
 
 - 20% of members are held back, with a fixed seed, and every score comes from them.
 - Only 10% of members are high-cost, so both classes weigh the same in training.

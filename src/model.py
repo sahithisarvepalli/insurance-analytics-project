@@ -16,18 +16,18 @@ from .paths import safe_path
 from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
-_CATEGORIES = ("member_region", "in_network")
+_CATEGORIES = ("member_region", "in_network", "smoker")
 
 # One row per member, in a fixed order so that a rerun holds back the same members.
 # In network means every claim was.
 _FEATURE_QUERY = """
-    SELECT c.member_id, m.dob, m.region AS member_region,
+    SELECT c.member_id, m.dob, m.region AS member_region, m.smoker,
            BOOL_AND(p.in_network) AS in_network,
            SUM(c.paid_amount) AS paid_total
     FROM insurance.claim c
     JOIN insurance.member m ON c.member_id = m.member_id
     JOIN insurance.provider p ON c.provider_id = p.provider_id
-    GROUP BY c.member_id, m.dob, m.region
+    GROUP BY c.member_id, m.dob, m.region, m.smoker
     ORDER BY c.member_id
 """
 
