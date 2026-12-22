@@ -21,18 +21,12 @@ on:
       seed-db:
         description: >
           When true, seed the DB with fixed test fixtures instead of a live
-          Kaggle ingest. The site deploys only when this is false and
-          client is 'all'.
+          Kaggle ingest. This workflow never deploys the site.
         required: false
         default: true
         type: boolean
-      force-deploy:
-        description: Deploy the Pages site even if the data and site code are unchanged.
-        required: false
-        default: false
-        type: boolean
 
-  # Called by ci-postgres.yml on every src/** change so errors are caught early.
+  # Called by ci-postgres.yml with sample files and by scheduled-pipeline.yml with live data.
   workflow_call:
     inputs:
       client:
@@ -40,13 +34,6 @@ on:
         required: false
         default: "all"
         type: string
-      called-by-ci:
-        description: |
-          Set to true when invoked from ci-postgres.yml. Skips the Pages deploy
-          here so that ci-postgres can gate it behind sonarcloud instead.
-        required: false
-        default: false
-        type: boolean
       seed-db:
         description: >
           When true (default for CI), load the client's sample CSV from
@@ -56,28 +43,10 @@ on:
         required: false
         default: true
         type: boolean
-      artifact-suffix:
-        description: >
-          Optional suffix appended to artifact names (e.g. '-ci').
-          Use distinct values when multiple calls run in the same workflow run
-          to avoid 409 Conflict errors on artifact upload.
-        required: false
-        default: ""
-        type: string
-      force-deploy:
-        description: >
-          Deploy the Pages site even if the data and site code are unchanged.
-          Otherwise the deploy is skipped and the live site stays as it is.
-        required: false
-        default: false
-        type: boolean
     secrets:
       KAGGLE_USERNAME:
         required: false
       KAGGLE_KEY:
-        required: false
-      DIAGNOSTICS_PASSKEY:
-        description: Passkey for the service diagnostics on the Pages site.
         required: false
 
 permissions:
@@ -94,8 +63,9 @@ jobs:
     steps:
       - id: matrix
         shell: bash
+        env:
+          INPUT: ${{ inputs.client }}
         run: |
-          INPUT="${{ inputs.client }}"
           if [ -z "$INPUT" ] || [ "$INPUT" = "all" ]; then
             echo 'value=["client_a","client_b"]' >> "$GITHUB_OUTPUT"
           else
@@ -135,9 +105,12 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      # Values go through env, not straight into a script, so a name with quotes or $()
+      # can't change the shell command.
+      CLIENT: ${{ matrix.client }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python environment
         uses: ./.github/actions/setup-python-env
@@ -149,8 +122,6 @@ jobs:
       # real claims data.
       - name: Load sample client file
         if: ${{ inputs.seed-db != false }}
-        env:
-          CLIENT: ${{ matrix.client }}
         run: |
           mkdir -p "data/clients/$CLIENT"
           cp "tests/fixtures/clients/$CLIENT.csv" "data/clients/$CLIENT/claims.csv"
@@ -160,51 +131,46 @@ jobs:
         if: ${{ inputs.seed-db == false }}
         id: kaggle_ds
         run: |
-          ds=$(python -c "import yaml; cfg=yaml.safe_load(open('config/clients/${{ matrix.client }}.yaml')); print(cfg.get('kaggle_dataset', ''))")
+          ds=$(python -c "import os, yaml; print(yaml.safe_load(open('config/clients/' + os.environ['CLIENT'] + '.yaml')).get('kaggle_dataset', ''))")
           echo "value=$ds" >> "$GITHUB_OUTPUT"
 
       - name: Ingest Kaggle dataset
         if: ${{ inputs.seed-db == false }}
+        env:
+          DATASET: ${{ steps.kaggle_ds.outputs.value }}
         run: |
-          EXTRA=""
-          if [ -n "${{ steps.kaggle_ds.outputs.value }}" ]; then
-            EXTRA="--kaggle-dataset ${{ steps.kaggle_ds.outputs.value }}"
-          fi
-          python -m src.load --kaggle-config config/kaggle.yaml $EXTRA
+          python -m src.load --kaggle-config config/kaggle.yaml ${DATASET:+--kaggle-dataset "$DATASET"}
 
       # ── ETL pipeline ────────────────────────────────────────────────────────
       - name: Run ETL transform
         run: |
           python -m src.transform \
-            --output-dir outputs/${{ matrix.client }}
+            --output-dir "outputs/$CLIENT"
 
       # ── Predictive model ────────────────────────────────────────────────────
       - name: Run high-cost member model
         run: |
           python -m src.model \
-            --output-dir outputs/${{ matrix.client }}
+            --output-dir "outputs/$CLIENT"
 
       # ── DW load ─────────────────────────────────────────────────────────────
       - name: Load DuckDB data warehouse
         run: |
           python -m src.dw_load \
-            --output-dir outputs/${{ matrix.client }} \
-            --dw-path    outputs/${{ matrix.client }}/insurance_dw.duckdb \
-            --report-dir outputs/${{ matrix.client }}
+            --output-dir "outputs/$CLIENT" \
+            --dw-path    "outputs/$CLIENT/insurance_dw.duckdb" \
+            --report-dir "outputs/$CLIENT"
 
       # ── Report generation ───────────────────────────────────────────────────
       - name: Read client display name
         id: client_name
         run: |
-          name=$(python -c "import yaml; cfg=yaml.safe_load(open('config/clients/${{ matrix.client }}.yaml')); print(cfg.get('client_name', '${{ matrix.client }}'))")
+          name=$(python -c "import os, yaml; c = os.environ['CLIENT']; print(yaml.safe_load(open(f'config/clients/{c}.yaml')).get('client_name', c))")
           echo "value=$name" >> "$GITHUB_OUTPUT"
 
       # Row counts per stage + quality check results, read by the Pages site.
-      # Values go through env, not straight into the script, so a client
-      # name with quotes or $() can't change the shell command.
       - name: Collect pipeline stats
         env:
-          CLIENT: ${{ matrix.client }}
           CLIENT_NAME: ${{ steps.client_name.outputs.value }}
         run: |
           python -m src.build_pages stats \
@@ -213,22 +179,26 @@ jobs:
             --client-name "$CLIENT_NAME"
 
       - name: Generate analytics report
+        env:
+          CLIENT_NAME: ${{ steps.client_name.outputs.value }}
         run: |
           python -m src.report \
-            --output-dir outputs/${{ matrix.client }} \
-            --client-name "${{ steps.client_name.outputs.value }}" \
-            --out outputs/${{ matrix.client }}/insurance_summary.xlsx
+            --output-dir "outputs/$CLIENT" \
+            --client-name "$CLIENT_NAME" \
+            --out "outputs/$CLIENT/insurance_summary.xlsx"
 
       # ── Interactive HTML dashboard ──────────────────────────────────────────
       - name: Install dashboard dependencies
         run: pip install -r requirements-dashboard.txt
 
       - name: Generate interactive HTML dashboard
+        env:
+          CLIENT_NAME: ${{ steps.client_name.outputs.value }}
         run: |
           python -m src.generate_html_report \
-            --output-dir outputs/${{ matrix.client }} \
-            --client-name "${{ steps.client_name.outputs.value }}" \
-            --out outputs/${{ matrix.client }}/dashboard.html
+            --output-dir "outputs/$CLIENT" \
+            --client-name "$CLIENT_NAME" \
+            --out "outputs/$CLIENT/dashboard.html"
 
       # ── GitHub Actions Job Summary ──────────────────────────────────────────
       # Writes key metrics as markdown tables directly into the workflow run
@@ -236,7 +206,6 @@ jobs:
       - name: Write job summary
         shell: bash
         env:
-          CLIENT: ${{ matrix.client }}
           OUT_DIR: outputs/${{ matrix.client }}
         run: |
           python - <<'PYEOF'
@@ -335,8 +304,8 @@ jobs:
               lines.append("\n> Not shown, because the source file lacks the data: "
                            + ", ".join(missing).replace("_", " ") + ".\n")
           lines.append(f"\n> Groups with fewer than {MIN_CLAIMS} claims are left out.\n")
-          lines.append(f"\n> 📎 **Interactive dashboard**: download the `report-{client}-run*` "
-                       f"artifact and open `dashboard.html` in your browser.\n")
+          lines.append("\n> 📎 **Interactive dashboard**: download this client's artifact "
+                       "and open `dashboard.html` in your browser.\n")
           lines.append(f"> 🌐 **GitHub Pages**: see the live dashboard after the "
                        f"`deploy-pages` job completes.\n")
 
@@ -345,10 +314,25 @@ jobs:
           PYEOF
 
       # ── Upload per-client report artifact ───────────────────────────────────
+      # Anyone signed in to GitHub can download these. A live run uploads only what the
+      # site shows. The CSVs, workbook and warehouse hold small groups and single claims
+      # (docs/small-cell-suppression.md), so they are uploaded only for the sample file.
       - name: Upload report artifact
-        uses: actions/upload-artifact@v4
+        if: ${{ inputs.seed-db == false }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: report-${{ matrix.client }}-run${{ github.run_number }}${{ inputs.artifact-suffix }}
+          name: report-${{ matrix.client }}-run${{ github.run_number }}
+          path: |
+            outputs/${{ matrix.client }}/dashboard.html
+            outputs/${{ matrix.client }}/pipeline_stats.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload sample outputs
+        if: ${{ inputs.seed-db != false }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sample-${{ matrix.client }}-run${{ github.run_number }}
           path: outputs/${{ matrix.client }}/
           retention-days: 30
 
@@ -356,142 +340,9 @@ jobs:
       # scheduled-pipeline.yml can name the failing checks.
       - name: Upload quality results on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: failed-${{ matrix.client }}-run${{ github.run_number }}${{ inputs.artifact-suffix }}
+          name: failed-${{ matrix.client }}-run${{ github.run_number }}
           path: outputs/${{ matrix.client }}/dw_quality.json
           if-no-files-found: ignore
           retention-days: 14
-
-  # ── Build the Pages site and decide whether to deploy ───────────────────────
-  # Requires GitHub Pages to be enabled in the repository settings with
-  # source set to "GitHub Actions".  Navigate to:
-  #   Settings → Pages → Build and deployment → Source → GitHub Actions
-  #
-  # Once enabled, the dashboard will be published at:
-  #   https://<owner>.github.io/<repo>/
-  #
-  # The site carries a fingerprint of its data and site code. If the live
-  # site already has the same fingerprint, the deploy is skipped and the live
-  # site stays as it is. The page itself reads the latest nightly run from
-  # GitHub's API, so it still shows when the data was last checked.
-  publish-dashboard:
-    name: Build Pages site
-    needs: [set-matrix, analytics]
-    # Publish only full runs on main: live data (never the seed fixtures) and
-    # every client, because a deploy replaces the whole site and a one-client
-    # run would drop the others. scheduled-pipeline.yml meets all of these.
-    if: >-
-      ${{ needs.analytics.result == 'success'
-      && !inputs.called-by-ci
-      && !inputs.seed-db
-      && inputs.client == 'all'
-      && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: read # configure-pages reads the site settings
-    outputs:
-      changed: ${{ steps.compare.outputs.changed }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Python environment
-        uses: ./.github/actions/setup-python-env
-
-      # Download every client's report artifact from this run. Only the HTML
-      # built below goes to Pages; .duckdb, .xlsx and raw CSVs stay private.
-      - name: Download client artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: report-*-run${{ github.run_number }}${{ inputs.artifact-suffix }}
-          path: _artifacts
-
-      # Client portal page, plus encrypted service diagnostics.
-      # Service diagnostics are encrypted with this secret. If it is not set,
-      # the site is published without them (never in plain text).
-      - name: Build Pages site
-        env:
-          DIAGNOSTICS_PASSKEY: ${{ secrets.DIAGNOSTICS_PASSKEY }}
-        run: |
-          python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages \
-            --fingerprint-file fingerprint.txt
-
-      - name: Setup GitHub Pages
-        id: pages
-        uses: actions/configure-pages@v5
-
-      # Compare with the fingerprint in the live index.html. If the live site
-      # can't be read (first deploy, outage), deploy anyway.
-      - name: Compare with live site
-        id: compare
-        env:
-          BASE_URL: ${{ steps.pages.outputs.base_url }}
-          FORCE: ${{ inputs.force-deploy }}
-        shell: bash
-        run: |
-          set -uo pipefail
-          new=$(tr -d '[:space:]' < fingerprint.txt)
-          live=$(curl -fsSL --max-time 20 "$BASE_URL/index.html" \
-            | grep -o 'name="data-fingerprint" content="[0-9a-f]*"' \
-            | sed 's/.*content="//; s/"$//' || true)
-          echo "New fingerprint:  $new"
-          echo "Live fingerprint: ${live:-<none>}"
-          if [ "$FORCE" = "true" ]; then
-            changed=true; why="forced by the force-deploy input"
-          elif [ -z "$live" ]; then
-            changed=true; why="the live site has no fingerprint yet"
-          elif [ "$new" != "$live" ]; then
-            changed=true; why="the data or the site code changed"
-          else
-            changed=false; why="no data change since the live deploy"
-          fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
-          if [ "$changed" = "true" ]; then
-            echo "### Pages: deploying, because $why." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### Pages: deploy skipped, $why. The live site stays as it is." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Prepare sanitized Pages content
-        if: steps.compare.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf pages-public
-          mkdir -p pages-public
-          find pages -type f -name '*.html' | while IFS= read -r file; do
-            rel_path="${file#pages/}"
-            mkdir -p "pages-public/$(dirname "$rel_path")"
-            cp "$file" "pages-public/$rel_path"
-          done
-
-      - name: Upload Pages artifact
-        if: steps.compare.outputs.changed == 'true'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: pages-public
-
-  # ── Deploy the built site ───────────────────────────────────────────────────
-  # Kept in its own job, as GitHub's Pages examples do. When upload and deploy
-  # ran as back-to-back steps, deploy-pages asked for the artifact list about
-  # half a second after the upload finished and the new "github-pages"
-  # artifact was not listed yet (run 89, 2026-12-08). By the time a new job
-  # starts, the artifact is listed. A failed deploy can also be re-run on its
-  # own without rebuilding the site.
-  deploy-pages:
-    name: Deploy to GitHub Pages
-    needs: publish-dashboard
-    if: ${{ needs.publish-dashboard.outputs.changed == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@v4

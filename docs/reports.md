@@ -5,14 +5,16 @@
 | Output | Made by | Where the nightly run puts it |
 | ------ | ------- | ----------------------------- |
 | `dashboard.html`, works offline | `src/generate_html_report.py` | Pages site and artifact |
-| `insurance_summary.xlsx` | `src/report.py` | Artifact |
-| KPI CSVs and `insurance_dw.duckdb` | `src/transform.py`, `src/dw_load.py` | Artifact |
+| `insurance_summary.xlsx` | `src/report.py` | Not kept |
+| KPI CSVs and `insurance_dw.duckdb` | `src/transform.py`, `src/dw_load.py` | Not kept |
 | KPI tables | `client-analytics.yml` | Actions → run → **Summary** |
 
-Artifacts are named `report-<client>-run<N>` and kept for 30 days.
+Live artifacts are named `report-<client>-run<N>` and hold only the dashboard and row counts. CI uploads
+every output of the made-up sample files, workbook included, as `sample-<client>-run<N>`. Both are kept
+for 30 days.
 
 The dashboard and the run summary hide groups with fewer than 11 claims
-([why](small-cell-suppression.md)). The artifact files keep every group.
+([why](small-cell-suppression.md)). The workbook, CSVs and warehouse keep every group.
 
 ## Missing columns
 
@@ -56,8 +58,8 @@ without a new deploy.
 
 ## How it is deployed
 
-`client-analytics.yml` builds the site after every client succeeds, on `main` only, and
-only from live data for all clients:
+`scheduled-pipeline.yml` builds the site after every client succeeds, on `main` only. It always uses live
+data for all clients:
 
 1. `build_pages.py stats` saves each client's row counts and check results.
 2. `build_pages.py site` builds the hub page, with a fingerprint of the data and site code.

@@ -7,7 +7,7 @@ The pipeline has two independent schedulers with separate databases.
 | Runs on | GitHub's runners, throwaway PostgreSQL | Your machine, the dev container's `db` |
 | Schedule | Daily 18:30 UTC; GitHub often starts it a few hours late | Daily 06:00 UTC |
 | Data | Both clients | The active dataset in `config/kaggle.yaml` |
-| Output | Workflow artifacts and the Pages site | CSVs, warehouse and Excel report in `outputs/` |
+| Output | The Pages site and each dashboard as an artifact | CSVs, warehouse and Excel report in `outputs/` |
 
 ## GitHub Actions
 
@@ -15,15 +15,14 @@ The pipeline has two independent schedulers with separate databases.
 code, a client config or the two pipeline workflows.
 
 1. It calls `client-analytics.yml`: Kaggle ingest → transform → model → warehouse and checks → reports,
-   one job per client. The Pages site deploys only if the data or site code changed
-   ([reports.md](reports.md)).
+   one job per client. Then it builds the Pages site, which deploys only on `main`
+   and only if the data or site code changed ([reports.md](reports.md)).
 2. If a step fails, it opens an issue labelled `pipeline-failure`, or comments on the open one. The
    issue names the failed step and checks, and how to fix each. Nothing is deployed.
 3. The next successful run closes the issue.
 
-To refresh the site by hand, run **Scheduled Pipeline**. A manual run of `client-analytics.yml` deploys
-only on `main` with `client` set to `all` and `seed-db` off. With its defaults it uses the sample claims
-and does not deploy.
+To refresh the site by hand, run **Scheduled Pipeline**. A manual run of `client-analytics.yml` never
+deploys.
 
 **Add a client to the nightly run:** add its YAML to `config/clients/` with a `kaggle_dataset`, then add
 its ID to the `set-matrix` job and the `client` options in `client-analytics.yml`. CI also needs a small
