@@ -21,7 +21,8 @@ on:
       seed-db:
         description: >
           When true, seed the DB with fixed test fixtures instead of a live
-          Kaggle ingest. Set to false for a full production run.
+          Kaggle ingest. The site deploys only when this is false and
+          client is 'all'.
         required: false
         default: true
         type: boolean
@@ -357,11 +358,15 @@ jobs:
   publish-dashboard:
     name: Build Pages site
     needs: [set-matrix, analytics]
-    # Only publish when analytics succeeded, not called from CI (seed data),
-    # and running on main. Callers that want Pages deployed must pass
-    # called-by-ci: false (scheduled-pipeline.yml does this with
-    # seed-db: false / full Kaggle data).
-    if: ${{ needs.analytics.result == 'success' && !inputs.called-by-ci && github.ref == 'refs/heads/main' }}
+    # Publish only full runs on main: live data (never the seed fixtures) and
+    # every client, because a deploy replaces the whole site and a one-client
+    # run would drop the others. scheduled-pipeline.yml meets all of these.
+    if: >-
+      ${{ needs.analytics.result == 'success'
+      && !inputs.called-by-ci
+      && !inputs.seed-db
+      && inputs.client == 'all'
+      && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

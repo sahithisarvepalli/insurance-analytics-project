@@ -21,8 +21,9 @@ code, a client config or the two pipeline workflows.
    issue names the failed step and checks, and how to fix each. Nothing is deployed.
 3. The next successful run closes the issue.
 
-> **Do not run `client-analytics.yml` by hand on `main` with its default inputs.** `seed-db` defaults to
-> true, so the live site would show the sample claims. Run **Scheduled Pipeline** instead.
+To refresh the site by hand, run **Scheduled Pipeline**. A manual run of `client-analytics.yml` deploys
+only on `main` with `client` set to `all` and `seed-db` off. With its defaults it uses the sample claims
+and does not deploy.
 
 **Add a client to the nightly run:** add its YAML to `config/clients/` with a `kaggle_dataset`, then add
 its ID to the `set-matrix` job and the `client` options in `client-analytics.yml`.
