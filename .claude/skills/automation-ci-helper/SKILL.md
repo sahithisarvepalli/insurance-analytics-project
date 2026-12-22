@@ -11,7 +11,7 @@ Read the doc for the part you are changing. Update it in the same PR.
 | ---- | ----- | --- |
 | CI | `.github/workflows/ci-postgres.yml` | [ci.md](../../../docs/ci.md) |
 | Nightly run | `.github/workflows/scheduled-pipeline.yml`, `client-analytics.yml` | [orchestration.md](../../../docs/orchestration.md) |
-| Pages site | `client-analytics.yml`, `src/build_pages.py` | [reports.md](../../../docs/reports.md) |
+| Pages site | `scheduled-pipeline.yml`, `src/build_pages.py` | [reports.md](../../../docs/reports.md) |
 | Airflow | `airflow/` | [orchestration.md](../../../docs/orchestration.md#airflow) |
 
 ## Where a change goes
@@ -29,7 +29,10 @@ Read the doc for the part you are changing. Update it in the same PR.
   the `push` paths of `scheduled-pipeline.yml`. Otherwise the change is not deployed.
 - Keep `permissions` read-only at the top of a workflow. Give a job only what it needs.
 - Pass input values and names to scripts through `env`, not inside `run` text.
-- Keep the `publish-dashboard` condition: only live data (`seed-db: false`) for all clients may deploy.
+- Only `scheduled-pipeline.yml` deploys, always with live data for all clients. Never add a deploy to
+  `client-analytics.yml`, which also runs on sample files.
+- A live run may upload only files that hide small groups.
+- Pin actions by commit, with the version in a comment.
 - Never hide a failure with `|| true` or `continue-on-error` in a gate, or lower the coverage floor.
 - Airflow tasks run with `PIPELINE_PYTHON`. Do not install pipeline packages into Airflow's own Python.
 

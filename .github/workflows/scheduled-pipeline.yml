@@ -44,26 +44,145 @@ concurrency:
 
 permissions:
   contents: read
-  pages: write # required to deploy GitHub Pages
-  id-token: write # required for OIDC token used by deploy-pages
 
 jobs:
-  # ── Per-client pipeline, quality checks, and Pages build/deploy ───────────
-  # called-by-ci: false lets client-analytics.yml's publish-dashboard and
-  # deploy-pages jobs run (they deploy only when something changed).
+  # ── Per-client pipeline and quality checks ────────────────────────────────
   client-analytics:
     uses: ./.github/workflows/client-analytics.yml
     with:
       client: "all"
-      called-by-ci: false
       seed-db: false # live Kaggle ingest — dashboards show real claims data
-      force-deploy: ${{ inputs.force-deploy == true }}
-    secrets: inherit
+    secrets:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+
+  # ── Build the Pages site and decide whether to deploy ───────────────────────
+  # Requires GitHub Pages to be enabled in the repository settings with
+  # source set to "GitHub Actions".  Navigate to:
+  #   Settings → Pages → Build and deployment → Source → GitHub Actions
+  #
+  # Once enabled, the dashboard will be published at:
+  #   https://<owner>.github.io/<repo>/
+  #
+  # The site carries a fingerprint of its data and site code. If the live
+  # site already has the same fingerprint, the deploy is skipped and the live
+  # site stays as it is. The page itself reads the latest nightly run from
+  # GitHub's API, so it still shows when the data was last checked.
+  publish-dashboard:
+    name: Build Pages site
+    needs: client-analytics
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # configure-pages reads the site settings
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Python environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Download client artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: report-*-run${{ github.run_number }}
+          path: _artifacts
+
+      # Client portal page, plus encrypted service diagnostics.
+      # Service diagnostics are encrypted with this secret. If it is not set,
+      # the site is published without them (never in plain text).
+      - name: Build Pages site
+        env:
+          DIAGNOSTICS_PASSKEY: ${{ secrets.DIAGNOSTICS_PASSKEY }}
+        run: |
+          python -m src.build_pages site --artifacts-dir _artifacts --pages-dir pages \
+            --fingerprint-file fingerprint.txt
+
+      - name: Setup GitHub Pages
+        id: pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      # Compare with the fingerprint in the live index.html. If the live site
+      # can't be read (first deploy, outage), deploy anyway.
+      - name: Compare with live site
+        id: compare
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          FORCE: ${{ inputs.force-deploy }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          new=$(tr -d '[:space:]' < fingerprint.txt)
+          live=$(curl -fsSL --max-time 20 "$BASE_URL/index.html" \
+            | grep -o 'name="data-fingerprint" content="[0-9a-f]*"' \
+            | sed 's/.*content="//; s/"$//' || true)
+          echo "New fingerprint:  $new"
+          echo "Live fingerprint: ${live:-<none>}"
+          if [ "$FORCE" = "true" ]; then
+            changed=true; why="forced by the force-deploy input"
+          elif [ -z "$live" ]; then
+            changed=true; why="the live site has no fingerprint yet"
+          elif [ "$new" != "$live" ]; then
+            changed=true; why="the data or the site code changed"
+          else
+            changed=false; why="no data change since the live deploy"
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          if [ "$changed" = "true" ]; then
+            echo "### Pages: deploying, because $why." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Pages: deploy skipped, $why. The live site stays as it is." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Prepare sanitized Pages content
+        if: steps.compare.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf pages-public
+          mkdir -p pages-public
+          find pages -type f -name '*.html' | while IFS= read -r file; do
+            rel_path="${file#pages/}"
+            mkdir -p "pages-public/$(dirname "$rel_path")"
+            cp "$file" "pages-public/$rel_path"
+          done
+
+      - name: Upload Pages artifact
+        if: steps.compare.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: pages-public
+
+  # ── Deploy the built site ───────────────────────────────────────────────────
+  # Kept in its own job, as GitHub's Pages examples do. When upload and deploy
+  # ran as back-to-back steps, deploy-pages asked for the artifact list about
+  # half a second after the upload finished and the new "github-pages"
+  # artifact was not listed yet (run 89, 2026-12-08). By the time a new job
+  # starts, the artifact is listed. A failed deploy can also be re-run on its
+  # own without rebuilding the site.
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: publish-dashboard
+    if: ${{ needs.publish-dashboard.outputs.changed == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
   # ── Failure alert: open or update an issue with what to fix ───────────────
   report-failure:
     name: Report failure
-    needs: client-analytics
+    needs: [client-analytics, publish-dashboard, deploy-pages]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     permissions:
@@ -75,13 +194,13 @@ jobs:
       REPO: ${{ github.repository }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python environment
         uses: ./.github/actions/setup-python-env
 
       - name: Download quality results of failed clients
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           pattern: failed-*-run${{ github.run_number }}
@@ -111,8 +230,9 @@ jobs:
   # ── Recovery: close the failure issue once a run passes ───────────────────
   close-failure-issue:
     name: Close failure issue
-    needs: client-analytics
-    if: ${{ success() }}
+    needs: [client-analytics, publish-dashboard, deploy-pages]
+    # Not success(): the deploy job is skipped when nothing changed.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       issues: write

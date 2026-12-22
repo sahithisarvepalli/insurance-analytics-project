@@ -11,24 +11,12 @@ on:
       - "requirements*.txt"
       - "pyproject.toml"
       - "sonar-project.properties"
-      - ".github/workflows/ci-postgres.yml"
-      - ".github/workflows/client-analytics.yml"
-      - ".github/workflows/scheduled-pipeline.yml"
+      - ".github/**"
       - "airflow/**"
       - ".devcontainer/docker-compose.yml"
+  # No path filter: a required check on a PR that skips this workflow would wait forever.
   pull_request:
     branches: [main, master]
-    paths:
-      - "src/**"
-      - "tests/**"
-      - "config/**"
-      - "requirements*.txt"
-      - "pyproject.toml"
-      - ".github/workflows/**"
-      - ".github/actions/**"
-      - ".github/scripts/**"
-      - "airflow/**"
-      - ".devcontainer/docker-compose.yml"
 
 # Read-only by default. Jobs that need more (SonarCloud) ask for it themselves.
 permissions:
@@ -39,7 +27,15 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+
+      - name: Secret scan (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact --no-banner /repo
 
       - name: Setup Python environment
         uses: ./.github/actions/setup-python-env
@@ -70,17 +66,10 @@ jobs:
   # own layout (tests/fixtures/clients/), loaded through its YAML column map.
   client-analytics:
     needs: lint
-    permissions:
-      contents: read
-      pages: write # declared by the (skipped in CI) deploy-pages job
-      id-token: write
     uses: ./.github/workflows/client-analytics.yml
     with:
       client: "all"
-      called-by-ci: true # suppress Pages deploy here; publish-pages runs after sonarcloud
       seed-db: true # load the committed sample file; no Kaggle credentials in CI
-      artifact-suffix: "-ci" # avoid 409 conflict with publish-pages-main artifacts in same run
-    secrets: inherit
 
   # ── JOB 2b: Airflow smoke test ───────────────────────────────────────────────
   # Starts the same Airflow stack as `make airflow-up`, next to the dev
@@ -91,7 +80,7 @@ jobs:
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Start project database (dev container's db service)
         run: docker compose -f .devcontainer/docker-compose.yml up -d --wait db
@@ -146,7 +135,7 @@ jobs:
           --health-retries=5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python environment
         uses: ./.github/actions/setup-python-env
@@ -168,7 +157,7 @@ jobs:
             --cov-fail-under=92
 
       - name: Archive test results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-results
           path: |
@@ -180,18 +169,16 @@ jobs:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
     needs: coverage
-    permissions:
-      contents: read # checkout source for scanning
-      pull-requests: write # post SonarCloud Quality Gate status on PRs
-      security-events: write # upload SARIF results to GitHub Security tab
+    # GitHub gives Dependabot's pull requests no secrets, so SONAR_TOKEN is missing there.
+    if: ${{ github.actor != 'dependabot[bot]' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Download test results
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: test-results
           path: build/reports
@@ -209,9 +196,8 @@ jobs:
           bandit -r src -c pyproject.toml -f json -o bandit-report.json --exit-zero
 
       - name: SonarCloud Scan
-        uses: SonarSource/sonarqube-scan-action@v5.0.0
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >

@@ -50,15 +50,15 @@ In the third column, 80 − 20 − 50 = 10, so A is not hidden at all. Hiding B 
 | Dashboard, Monthly Trends | One line for all regions combined if any region's month is too small. Otherwise one line per region |
 | Dashboard, other charts | Small groups are left out, with a note under the chart |
 | Workflow job summary | Same rule, and at most 20 rows per table |
+| Workflow artifacts | A live run uploads only the dashboard and row counts, because anyone signed in to GitHub can download artifacts of a public repository |
 
 Combining groups is often better than hiding them. Most hospital months at MedTrust have one to three
 claims, so hiding them would leave an almost empty chart. Combined, each month still shows a trend.
 
 ## What it does not cover
 
-- **Workflow artifacts.** The CSVs, Excel workbook and DuckDB file in `report-<client>-run<N>` keep
-  every group. The repository is public, so anyone signed in to GitHub can download them. That is
-  acceptable only because the source data is public.
+- **Local files.** The CSVs, Excel workbook and DuckDB file keep every group, and the warehouse has one
+  row per claim. Do not share them outside the client.
 - **Claims, not people.** The limit counts claims. One patient with 11 claims in a group would pass.
   Real data should count distinct members as well.
 - **Combining different tables.** Each table is checked on its own. Reports that split the same

@@ -169,6 +169,15 @@ def _quality_stats(output_dir: str) -> dict:
         return json.load(fh)
 
 
+def _data_hash(output_dir: str) -> str:
+    """Return a SHA-256 of every CSV, so the site can tell that data changed without the files."""
+    digest = hashlib.sha256()
+    for path in sorted(pathlib.Path(output_dir).glob("*.csv")):
+        digest.update(f"{path.name}\n".encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def collect_stats(output_dir: str, client: str, client_name: str, engine=None) -> dict:
     """Gather row counts and check results for one client run.
 
@@ -184,6 +193,7 @@ def collect_stats(output_dir: str, client: str, client_name: str, engine=None) -
         "transform": _transform_stats(output_dir),
         "model": _model_stats(output_dir),
         "quality": _quality_stats(output_dir),
+        "data_hash": _data_hash(output_dir),
     }
     dest = os.path.join(output_dir, STATS_FILE)
     with open(dest, "w", encoding="utf-8") as fh:
@@ -773,8 +783,8 @@ def _without_timestamps(value):
 def compute_fingerprint(artifacts_dir: str, site_sources: tuple[str, ...] = SITE_SOURCES) -> str:
     """Return a SHA-256 of everything the published site is built from.
 
-    Covers each client's transform CSVs, model measures and stats (without
-    timestamps), plus the source files that render the pages. Same data and
+    Covers each client's stats (without timestamps), which include a hash of
+    its CSVs, plus the source files that render the pages. Same data and
     same code give the same fingerprint, so the workflow can skip the deploy.
     The dashboard HTML itself is left out: Plotly writes random element ids,
     so it differs on every run even when nothing changed.
@@ -784,9 +794,6 @@ def compute_fingerprint(artifacts_dir: str, site_sources: tuple[str, ...] = SITE
     folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
     for folder in folders:
         client = _client_from_dir(folder.name)
-        for path in sorted(folder.glob("*.csv")):
-            digest.update(f"{client}/{path.name}\n".encode())
-            digest.update(path.read_bytes())
         stats_path = folder / STATS_FILE
         if stats_path.exists():
             stats = _without_timestamps(json.loads(stats_path.read_text(encoding="utf-8")))

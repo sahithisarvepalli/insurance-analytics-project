@@ -282,6 +282,20 @@ def test_fingerprint_changes_with_data(tmp_path):
     assert same != other
 
 
+def test_fingerprint_changes_when_only_a_csv_value_does(tmp_path):
+    """The site is built without the CSVs, so their hash travels in the stats."""
+    before = _fingerprint_artifacts(tmp_path / "a")
+    after = tmp_path / "b" / "art"
+    folder = after / "report-client_a-run7"
+    _write_outputs(folder)
+    csv = folder / "monthly.csv"
+    csv.write_text(csv.read_text().replace("2024-01", "2024-02"))
+    collect_stats(str(folder), "client_a", "Acme")
+    for path in [*before.rglob("*.csv"), *after.rglob("*.csv")]:
+        path.unlink()
+    assert compute_fingerprint(str(before), ()) != compute_fingerprint(str(after), ())
+
+
 def test_fingerprint_changes_with_site_code(tmp_path):
     art = str(_fingerprint_artifacts(tmp_path))
     code = tmp_path / "site.py"
