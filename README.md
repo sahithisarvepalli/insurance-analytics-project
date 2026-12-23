@@ -44,6 +44,7 @@ Kaggle dataset, set `KAGGLE_USERNAME` and `KAGGLE_KEY`, then run `make kaggle-lo
 
 | Doc | Covers |
 | --- | ------ |
+| [beginner-guide.md](docs/beginner-guide.md) | New here? The whole project from the basics, following one claim through every step |
 | [setup.md](docs/setup.md) | Local install, your own CSV, reruns for a past date, tests, troubleshooting |
 | [architecture.md](docs/architecture.md) | Stages, tables, client file rules, design decisions, known limits |
 | [orchestration.md](docs/orchestration.md) | The nightly GitHub Actions run and the Airflow DAG |
