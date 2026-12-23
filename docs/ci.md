@@ -16,6 +16,8 @@ lint ──┬── client-analytics ── coverage ── sonarcloud
 | `coverage` | Runs `pytest` against PostgreSQL. Fails below 92% coverage |
 | `sonarcloud` | Sends coverage, pylint and bandit results to SonarCloud, which posts its quality gate as a separate check. Skipped for Dependabot, which gets no secrets |
 
+The `main` ruleset requires `lint`, `coverage` and `airflow-smoke` to pass before a merge.
+
 Raise the coverage floor as coverage grows. Do not lower it to get a PR through.
 
 ## Run the checks locally
@@ -29,8 +31,6 @@ Pre-commit runs gitleaks, ruff, bandit, docformatter and basic file checks on ea
 
 ## Gaps
 
-- **Checks do not block a merge.** The `main` ruleset has no required status checks. CI runs on every PR,
-  so `lint`, `coverage` and `airflow-smoke` can be required.
 - **`pylint` covers `src/` only.** `tests/` is checked by ruff alone.
 
 ## Actions and permissions

@@ -6,12 +6,12 @@
 # ============================================
 
 # Tests
-pytest>=8.0.0,<9.0.0
+pytest>=9.0.3,<10.0.0
 pytest-cov>=4.1.0,<5.0.0
 
 # Lint, types, security, complexity (all used by CI or the Makefile)
 ruff==0.17.6
-pylint>=3.0.0,<4.0.0
+pylint>=4.0.9,<5.0.0
 mypy>=1.8.0,<2.0.0
 types-PyYAML
 bandit>=1.7.0,<2.0.0
@@ -19,7 +19,7 @@ radon>=6.0.0,<7.0.0
 pre-commit>=3.6.0,<4.0.0
 
 # Writes requirements-lock.txt (make lock)
-uv>=0.11.0,<0.12.0
+uv>=0.13.4,<1.0.0
 
 # Kernel for running notebooks/ in VS Code
 ipykernel>=6.27.0,<7.0.0
