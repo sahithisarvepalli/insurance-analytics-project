@@ -8,6 +8,10 @@
 #   requirements-dev.txt        tests, linters, pre-commit, notebook kernel
 #   requirements-dashboard.txt  plotly, for src/generate_html_report.py
 #   requirements-notebooks.txt  JupyterLab browser UI (make run-jupyterlab)
+#
+# These lists hold version ranges. requirements-lock.txt holds the exact version
+# of every package, and each install passes it with `-c`. After changing a list,
+# run `make lock`.
 # ============================================
 
 pandas>=2.2.0,<3.0.0

@@ -42,6 +42,9 @@ jobs:
         with:
           dev-deps: "true"
 
+      - name: Lock file matches the requirements files
+        run: make lock-check
+
       - name: Format check (ruff)
         run: ruff format --check --diff src tests
 

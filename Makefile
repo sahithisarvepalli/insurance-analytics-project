@@ -1,10 +1,12 @@
-.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality pre-commit airflow-up airflow-down airflow-logs airflow-smoke
+.PHONY: help install clean test lint format check-types check run-jupyterlab db-init db-reset kaggle-load setup dw-load dashboard open-dashboard serve-dashboard pipeline-local pipeline-client pipeline-all quality lock lock-check lock-upgrade pre-commit airflow-up airflow-down airflow-logs airflow-smoke
 
 help:
 	@echo "📊 Insurance Analytics"
 	@echo ""
 	@echo "Available commands:"
 	@echo "  make install        - Install all dependencies"
+	@echo "  make lock           - Update requirements-lock.txt after changing a requirements file"
+	@echo "  make lock-upgrade   - Move every locked package to its newest allowed version"
 	@echo "  make clean          - Clean build artifacts and cache"
 	@echo "  make test           - Run tests with coverage"
 	@echo "  make lint           - Run linters (ruff, pylint)"
@@ -33,8 +35,22 @@ help:
 install:
 	@echo "📦 Installing dependencies..."
 	pip install --upgrade pip setuptools wheel
-	pip install -e .[dev,dashboard]
+	pip install -c requirements-lock.txt -e .[dev,dashboard]
 	@echo "✅ Dependencies installed"
+
+# Without --upgrade, uv keeps the versions already in the lock file.
+LOCK = uv pip compile --quiet --universal --python-version 3.11 --custom-compile-command "make lock" \
+	requirements.txt requirements-dev.txt requirements-dashboard.txt requirements-notebooks.txt \
+	--output-file requirements-lock.txt
+
+lock:
+	$(LOCK)
+
+lock-upgrade:
+	$(LOCK) --upgrade
+
+lock-check: lock
+	git diff --exit-code requirements-lock.txt
 
 clean:
 	@echo "🧹 Cleaning build artifacts..."
@@ -82,7 +98,7 @@ check: lint check-types test quality
 
 run-jupyterlab:
 	@echo "🧪 Starting JupyterLab on http://localhost:8888"
-	pip install -q -r requirements-notebooks.txt
+	pip install -q -c requirements-lock.txt -r requirements-notebooks.txt
 	@echo "📝 Access: http://localhost:8888 (no password needed)"
 	jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' notebooks/
 

@@ -25,9 +25,9 @@ runs:
       run: |
         python -m pip install --upgrade pip
         if [ "${{ inputs.dev-deps }}" = "true" ]; then
-          pip install -e ".[dev,dashboard]"
+          pip install -c requirements-lock.txt -e ".[dev,dashboard]"
         else
-          pip install -e .
+          pip install -c requirements-lock.txt -e .
         fi
 
     - name: Verify package import

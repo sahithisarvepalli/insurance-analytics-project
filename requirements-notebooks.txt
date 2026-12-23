@@ -3,7 +3,7 @@
 # ============================================
 # Not needed to run notebooks inside VS Code: ipykernel in
 # requirements-dev.txt covers that. `make run-jupyterlab` installs this.
-#   pip install -r requirements-notebooks.txt
+#   pip install -c requirements-lock.txt -r requirements-notebooks.txt
 # ============================================
 
 jupyterlab>=4.0.0,<5.0.0
