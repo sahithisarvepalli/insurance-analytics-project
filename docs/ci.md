@@ -10,7 +10,7 @@ lint ──┬── client-analytics ── coverage ── sonarcloud
 
 | Job | What it does |
 | --- | ------------ |
-| `lint` | `gitleaks` over the whole git history, then `ruff`, `pylint`, `mypy`, `bandit`, `radon` |
+| `lint` | `gitleaks` over the whole git history, `make lock-check`, then `ruff`, `pylint`, `mypy`, `bandit`, `radon` |
 | `client-analytics` | Loads each client's sample file from `tests/fixtures/clients/` through its YAML column map, then runs every stage, including the warehouse checks. Does not deploy the site |
 | `airflow-smoke` | Starts Airflow and runs the [smoke test](orchestration.md#smoke-test-does-the-setup-work) |
 | `coverage` | Runs `pytest` against PostgreSQL. Fails below 92% coverage |

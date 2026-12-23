@@ -37,6 +37,7 @@ Tests need PostgreSQL with the sample claims loaded. `make check` runs lint, typ
 - Fail loudly on bad data. Never fill in or cut a value to make a load pass.
 - A column the source lacks stays empty, and reports leave it out (`src/source_data.py`).
 - Warehouse changes stay inside the one transaction, and the quality checks run before the commit.
+- After changing a `requirements*.txt` file, run `make lock` and commit `requirements-lock.txt`.
 - Never lower the 92% coverage floor or add `|| true` to a check.
 - Test edge cases and real regressions. Skip tests that only repeat the code.
 

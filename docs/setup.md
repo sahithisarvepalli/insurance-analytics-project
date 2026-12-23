@@ -90,6 +90,17 @@ Lint and type checks: [ci.md](ci.md#run-the-checks-locally).
 | `requirements-dashboard.txt` | `[dashboard]` | plotly, for the HTML dashboard |
 | `requirements-notebooks.txt` | `[notebooks]` | JupyterLab (`make run-jupyterlab`) |
 
+These files hold version ranges. `requirements-lock.txt` holds the exact version of every package, and CI,
+the dev container, Airflow and `make install` all install from it.
+
+```bash
+make lock            # after changing a requirements file; keeps the other versions
+make lock-upgrade    # move every package to its newest allowed version
+```
+
+Both need `uv`, which `make install` installs. Commit the lock file with the change: CI fails if the two
+do not match.
+
 ## Troubleshooting
 
 | Symptom | Fix |
