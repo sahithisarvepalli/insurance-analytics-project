@@ -13,7 +13,7 @@ On this page:
 3. [Follow one claim through the pipeline](#3-follow-one-claim-through-the-pipeline)
 4. [How it runs by itself](#4-how-it-runs-by-itself)
 5. [How changes are checked](#5-how-changes-are-checked)
-6. [How it got here](#6-how-it-got-here)
+6. [Best practices to take away](#6-best-practices-to-take-away)
 7. [Run it yourself](#7-run-it-yourself)
 8. [Where to find things](#8-where-to-find-things)
 9. [What it does not do](#9-what-it-does-not-do)
@@ -228,24 +228,19 @@ Coverage alone proves little: code can run without its answer being checked. So 
 KPIs with totals worked out by hand
 ([`test_kpi_values.py`](../tests/integration/test_kpi_values.py)).
 
-## 6. How it got here
+## 6. Best practices to take away
 
-The project was not built in this shape. Most parts exist because something was missing or wrong.
+You can use these in any data project.
 
-| When | What changed | Why |
-| --- | --- | --- |
-| April 2026 | Real Kaggle data, a DuckDB warehouse, two clients, a dashboard on GitHub Pages | A pipeline is more convincing with real data and a page to look at |
-| December 2026 | Health line on the site, issues that open on failure, publishing only on change | Nobody could tell if last night's run had worked |
-| | One run date | Rerunning an old day gave different ages |
-| | All-or-nothing warehouse load | A failure halfway left a half-filled warehouse |
-| | Strict client file checks | Bad files were patched instead of refused |
-| | Groups under 11 claims hidden | One chart point was a single patient's bill |
-| | Placeholder values removed | Charts showed values that no file contained |
-| | Model scored with AUC, and "loss ratio" renamed to paid-to-billed | Accuracy looked fine for a model that found little, and the old name was wrong |
-| | KPI values tested by hand-worked totals | Wrong formulas passed every test |
-
-The [merged pull requests](https://github.com/sahithisarvepalli/insurance-analytics-project/pulls?q=is%3Apr+is%3Amerged)
-tell the full story.
+- **Refuse bad data.** Stop with a clear message. A repaired value looks just like a real one later.
+- **Leave unknown values empty.** A chart of made-up values looks like a finding.
+- **Load all or nothing.** If a step fails halfway, the last good tables stay.
+- **Use one run date for every step.** The same day run twice then gives the same result.
+- **Compare totals after every move.** Lost or doubled claims show up at once.
+- **Test the answer.** A test should compare a KPI with a total worked out by hand, not only check that the
+  code runs.
+- **Hide small groups.** An average of one claim is one person's bill.
+- **Put client differences in settings.** A new client is a new YAML file, not new code.
 
 ## 7. Run it yourself
 
