@@ -9,13 +9,12 @@ Two steps, run in client-analytics.yml and scheduled-pipeline.yml:
 
 2. ``site`` runs in the publish job. It reads each client's
    ``pipeline_stats.json`` and ``dashboard.html`` from the downloaded
-   artifacts and writes the Pages folder: one ``index.html`` hub page plus
-   each client's dashboard. Only HTML is published, never raw data files.
-   The page carries a fingerprint of its data, so the workflow can skip the
+   artifacts and writes the Pages folder: the ``index.html`` hub page,
+   ``pipeline-details.html`` and each client's dashboard. Only HTML is published, never raw data files.
+   The hub page carries a fingerprint of its data, so the workflow can skip the
    deploy when nothing changed, and reads the latest nightly run from GitHub's
    API to show when the data was last checked.
-   Row counts, check results and the star schema are in a closed section below
-   the clients' figures.
+   Row counts, check results and the star schema are on the details page.
 
 Usage::
 
@@ -48,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 STATS_FILE = "pipeline_stats.json"
 QA_FILE = "dw_quality.json"
+DETAILS_PAGE = "pipeline-details.html"
 
 # Postgres tables written by src/load.py (schema "insurance"). Fixed SQL, no
 # string building, so nothing outside this file can change the query.
@@ -361,7 +361,7 @@ def _client_summary(client: dict) -> str:
     avg = paid / claims if claims and paid is not None else None
     amount = escape(client.get("amount_name", DEFAULT_AMOUNT))
 
-    # The card mentions the data checks only when one fails. The section below lists them all.
+    # The card mentions the data checks only when one fails. The details page lists them all.
     failed = any(ok is False for _, _, ok in check_results(client.get("quality", {})))
     status = (
         '<p class="status bad">These figures are under review and may change.</p>' if failed else ""
@@ -527,8 +527,8 @@ footer a{color:#1565C0}
 """
 
 
-def build_diagnostics_html(clients: list[dict], run: RunInfo | None = None) -> str:
-    """Return the closed section on how this run was built and checked."""
+def build_details_html(clients: list[dict], run: RunInfo | None = None) -> str:
+    """Return the page on how this run was built and checked."""
     run = run or RunInfo()
     repo, run_id, run_number = run.repo, run.run_id, run.run_number
     run_url = f"https://github.com/{repo}/actions/runs/{run_id}" if repo and run_id else "#"
@@ -538,31 +538,48 @@ def build_diagnostics_html(clients: list[dict], run: RunInfo | None = None) -> s
         if clients
         else "<p><em>No client results in this run.</em></p>"
     )
-    return f"""
-    <details id="diagnostics">
-      <summary>How this run was built and checked</summary>
-      <p class="muted"><a href="{escape(run_url)}">Workflow run #{escape(str(run_number))}</a> ·
-        <a href="{escape(repo_url)}">source code</a></p>
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Insurance Analytics — Pipeline Details</title>
+  <style>{_CSS}</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Insurance Analytics — Pipeline Details</h1>
+      <p>How this run was built and checked</p>
+    </div>
+    <a href="index.html">← Client reports</a>
+  </header>
+  <main>
+    <p class="muted"><a href="{escape(run_url)}">Workflow run #{escape(str(run_number))}</a> ·
+      <a href="{escape(repo_url)}">source code</a></p>
 
-      <h2>Pipeline</h2>
-      <div class="flow">
-        <span>Client files + YAML mapping</span><b>→</b>
-        <span>Postgres (staging)</span><b>→</b>
-        <span>pandas transform</span><b>→</b>
-        <span>Model</span><b>→</b>
-        <span>DuckDB star schema + checks</span><b>→</b>
-        <span>Excel + dashboard</span>
-      </div>
+    <h2>Pipeline</h2>
+    <div class="flow">
+      <span>Client files + YAML mapping</span><b>→</b>
+      <span>Postgres (staging)</span><b>→</b>
+      <span>pandas transform</span><b>→</b>
+      <span>Model</span><b>→</b>
+      <span>DuckDB star schema + checks</span><b>→</b>
+      <span>Excel + dashboard</span>
+    </div>
 
-      <h2>This run, by client</h2>
-      {details}
+    <h2>This run, by client</h2>
+    {details}
 
-      <h2>Warehouse model</h2>
-      {_STAR_SCHEMA}
+    <h2>Warehouse model</h2>
+    {_STAR_SCHEMA}
 
-      <h2>How it runs and is tested</h2>
-      {_how_it_runs(repo)}
-    </details>"""
+    <h2>How it runs and is tested</h2>
+    {_how_it_runs(repo)}
+  </main>
+</body>
+</html>
+"""
 
 
 # Reads the latest runs of the nightly workflow from GitHub's public API, so
@@ -607,8 +624,7 @@ def build_index_html(
 ) -> str:
     """Return the client portal page.
 
-    It shows headline figures and dashboard links, then a closed section with row
-    counts and check results.
+    It shows headline figures and dashboard links, and links to the details page.
     """
     generated_at = generated_at or _utc_now()
     summaries = (
@@ -647,7 +663,7 @@ def build_index_html(
     are from the last good run and stay in place until it is fixed.</div>
   <main>
     {summaries}
-    {build_diagnostics_html(clients, run)}
+    <p><a href="{DETAILS_PAGE}">Pipeline details</a></p>
   </main>
   <footer>Sample data is public Kaggle data mapped to example clients.</footer>
   <script>
@@ -701,7 +717,7 @@ def build_site(
     run: RunInfo | None = None,
     fingerprint: str = "",
 ) -> list[dict]:
-    """Write index.html and copy each client's dashboard into *pages_dir*."""
+    """Write the hub and details pages and copy each client's dashboard into *pages_dir*."""
     clients = gather_clients(artifacts_dir)
     out = pathlib.Path(pages_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -712,6 +728,7 @@ def build_site(
             shutil.copy(client["dashboard_path"], dest / "dashboard.html")
     html = build_index_html(clients, run=run, fingerprint=fingerprint)
     (out / "index.html").write_text(html, encoding="utf-8")
+    (out / DETAILS_PAGE).write_text(build_details_html(clients, run=run), encoding="utf-8")
     logger.info("Pages site written → %s (%d client(s))", out, len(clients))
     return clients
 

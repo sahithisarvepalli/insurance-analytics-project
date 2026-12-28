@@ -43,7 +43,7 @@ client. Open it before you read on. You will see:
 - how many claims each client has, and the total and average amount
 - charts by region, and by month where the file has dates
 - how well the model finds high-cost members
-- under "How this run was built and checked", the row counts and checks behind the figures
+- on the linked "Pipeline details" page, the row counts and checks behind the figures
 
 Nobody updates that page by hand. A run every night downloads the data, works everything out again, checks
 it, and publishes only if something changed.

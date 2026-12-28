@@ -4,10 +4,10 @@ Tests verify that:
 - collect_stats reads transform, model and quality outputs into one JSON file.
 - check_results marks each quality check pass / fail / not run correctly.
 - gather_clients finds client folders by artifact name and reads their stats.
-- build_site copies only dashboards and writes an index with every client.
+- build_site publishes only the hub page, the details page and the dashboards.
 - The claim-count comparison says when counts match and when they differ.
 - Client names are HTML-escaped.
-- The page shows headline figures first and diagnostics in a closed section.
+- The hub page shows headline figures; row counts and checks are on the details page.
 - Command-line folders must stay inside the project folder.
 - The data fingerprint ignores timestamps but changes with data or site code.
 - The page reads the nightly runs to show the last data check.
@@ -25,7 +25,7 @@ from src.build_pages import (
     QA_FILE,
     STATS_FILE,
     RunInfo,
-    build_diagnostics_html,
+    build_details_html,
     build_index_html,
     build_site,
     check_results,
@@ -134,11 +134,14 @@ def test_build_site_publishes_only_html(tmp_path):
     )
 
     published = sorted(str(p.relative_to(pages)) for p in pages.rglob("*") if p.is_file())
-    assert published == ["client_a/dashboard.html", "index.html"]
+    assert published == ["client_a/dashboard.html", "index.html", "pipeline-details.html"]
     index = (pages / "index.html").read_text()
     assert 'href="client_a/dashboard.html"' in index
-    assert "https://github.com/me/repo/actions/runs/99" in index
-    assert "Workflow run #7" in index
+    assert 'href="pipeline-details.html"' in index
+    details = (pages / "pipeline-details.html").read_text()
+    assert 'href="index.html"' in details
+    assert "https://github.com/me/repo/actions/runs/99" in details
+    assert "Workflow run #7" in details
 
 
 def test_count_compare_match_and_differ():
@@ -149,14 +152,15 @@ def test_count_compare_match_and_differ():
         "transform": {"claims_in_kpis": 20},
         "quality": {"checks": _GOOD_CHECKS},
     }
-    assert "counts match" in build_diagnostics_html([base])
+    assert "counts match" in build_details_html([base])
 
     differ = dict(base, postgres={"claim": 21})
-    assert "counts differ" in build_diagnostics_html([differ])
+    assert "counts differ" in build_details_html([differ])
 
 
-def test_index_escapes_client_name():
-    html = build_index_html([{"client": "c", "client_name": "<script>x</script>"}])
+@pytest.mark.parametrize("build", [build_index_html, build_details_html])
+def test_pages_escape_client_name(build):
+    html = build([{"client": "c", "client_name": "<script>x</script>"}])
     assert "<script>x</script>" not in html
     assert "&lt;script&gt;x&lt;/script&gt;" in html
 
@@ -191,15 +195,18 @@ def _client(**overrides):
     return client
 
 
-def test_index_shows_figures_then_a_closed_diagnostics_section():
-    figures, diagnostics = build_index_html([_client()]).split('<details id="diagnostics">')
+def test_index_shows_figures_and_details_page_shows_checks():
+    figures = build_index_html([_client()])
+    details = build_details_html([_client()])
 
     assert "$150.50" in figures
     assert "$7.53" in figures  # 150.5 / 20
     assert 'href="client_a/dashboard.html"' in figures
     assert "under review" not in figures
-    assert "counts match" in diagnostics
-    assert "11 of 11 passed" in diagnostics
+    assert "counts match" not in figures
+    assert "11 of 11 passed" not in figures
+    assert "counts match" in details
+    assert "11 of 11 passed" in details
 
 
 def test_client_view_flags_failed_checks():
