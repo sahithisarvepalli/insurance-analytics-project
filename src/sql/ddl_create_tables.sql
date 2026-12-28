@@ -12,8 +12,15 @@ CREATE TABLE IF NOT EXISTS insurance.member (
   termination_date DATE
 );
 
+CREATE TABLE IF NOT EXISTS insurance.member_condition (
+  member_id BIGINT REFERENCES insurance.member(member_id),
+  condition VARCHAR(50),
+  PRIMARY KEY (member_id, condition)
+);
+
 CREATE TABLE IF NOT EXISTS insurance.provider (
   provider_id BIGSERIAL PRIMARY KEY,
+  source_id VARCHAR(50),
   specialty VARCHAR(80),
   in_network BOOLEAN,
   region VARCHAR(50)

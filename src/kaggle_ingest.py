@@ -34,6 +34,7 @@ from .source_data import amount_name
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = "config/kaggle.yaml"
+_CODE_COLUMNS = ("diagnosis_code", "procedure_code")
 
 # ────────────────────────────────────────────────────────────────────────────
 # Credential helpers
@@ -203,10 +204,37 @@ def _parse_dataset_config(
     return owner, dataset, dest_dir, files, col_maps
 
 
+def _dataset_options(config_path: str, active_dataset: str | None = None) -> dict:
+    """Return the dataset's optional settings: ``value_map``, ``conditions``, ``amount_name``."""
+    with open(config_path, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
+    return cfg["datasets"][active_dataset or cfg["active_dataset"]]
+
+
 def kaggle_amount_name(config_path: str, active_dataset: str | None = None) -> str:
-    """Return the dataset's own name for the paid amount, such as ``billing amount``."""
+    """Return the dataset's own name for the paid amount, such as ``billing amount``.
+
+    ``amount_name`` in the config spells it out when the source column is an abbreviation.
+    """
+    spelled_out = _dataset_options(config_path, active_dataset).get("amount_name")
+    if spelled_out:
+        return str(spelled_out)
     col_maps = _parse_dataset_config(config_path, active_dataset)[4]
     return amount_name(col_maps.get("claims", {}))
+
+
+def _role_paths(files: dict) -> list[tuple[str, str | None, str]]:
+    """Return ``(role, place_of_service, filename)`` for every configured file.
+
+    Claims split by setting are listed as ``{place_of_service: filename}``.
+    """
+    paths: list[tuple[str, str | None, str]] = []
+    for role, entry in files.items():
+        if isinstance(entry, dict):
+            paths += [(role, place, filename) for place, filename in entry.items()]
+        else:
+            paths.append((role, None, entry))
+    return paths
 
 
 def _needs_download(dest_dir: str, files: dict) -> bool:
@@ -215,7 +243,8 @@ def _needs_download(dest_dir: str, files: dict) -> bool:
         return True
     if files:
         return any(
-            not os.path.isfile(os.path.join(dest_dir, filename)) for filename in files.values()
+            not os.path.isfile(os.path.join(dest_dir, filename))
+            for _, _, filename in _role_paths(files)
         )
     return not any(f.lower().endswith(".csv") for f in os.listdir(dest_dir))
 
@@ -226,18 +255,59 @@ def _load_role_files(
     col_maps: dict,
 ) -> dict[str, pd.DataFrame]:
     """Read each configured file into a DataFrame and apply column mapping."""
-    result: dict[str, pd.DataFrame] = {}
-    for role, filename in files.items():
+    parts: dict[str, list[pd.DataFrame]] = {}
+    for role, place, filename in _role_paths(files):
         path = os.path.join(dest_dir, filename)
         if not os.path.exists(path):
             raise FileNotFoundError(
                 f"Expected file '{filename}' not found at '{path}'. "
                 "Check the 'files' section in config/kaggle.yaml."
             )
-        df = pd.read_csv(path).rename(columns=col_maps.get(role, {}))
-        result[role] = df
+        col_map = col_maps.get(role, {})
+        # Codes are text: read as a number, diagnosis "0389" would lose its first digit.
+        codes = {source: str for source, target in col_map.items() if target in _CODE_COLUMNS}
+        df = pd.read_csv(path, dtype=codes).rename(columns=col_map)
+        if place is not None:
+            df["place_of_service"] = place
+        parts.setdefault(role, []).append(df)
         logger.info("Loaded %d rows for role '%s' from %s", len(df), role, path)
-    return result
+    return {
+        role: frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
+        for role, frames in parts.items()
+    }
+
+
+def _apply_value_maps(result: dict[str, pd.DataFrame], value_maps: dict) -> None:
+    """Replace the source's coded values with labels, in place.
+
+    A code the map does not list raises: leaving it out would hide those members.
+    """
+    for role, columns in value_maps.items():
+        for column, labels in columns.items():
+            values = result[role][column]
+            mapped = values.map(labels)
+            unknown = values[values.notna() & mapped.isna()].unique()
+            if len(unknown):
+                raise ValueError(
+                    f"Column '{column}' in {role} has codes missing from value_map in the "
+                    f"Kaggle config: {sorted(map(str, unknown))[:10]}"
+                )
+            result[role][column] = mapped
+
+
+def _member_conditions(members: pd.DataFrame, settings: dict) -> pd.DataFrame:
+    """Turn one yes/no column per condition into one row per member and condition they have."""
+    present = {str(value) for value in settings["present"]}
+    rows = [
+        pd.DataFrame(
+            {
+                "member_id": members.loc[members[column].astype(str).isin(present), "member_id"],
+                "condition": label,
+            }
+        )
+        for column, label in settings["columns"].items()
+    ]
+    return pd.concat(rows, ignore_index=True)
 
 
 def _ensure_claims_keys(
@@ -248,7 +318,8 @@ def _ensure_claims_keys(
     if "member_id" not in claims_df.columns:
         claims_df = claims_df.assign(member_id=range(1, len(claims_df) + 1))
         logger.info("No member_id in claims — assigned sequential IDs.")
-    if "provider_id" not in claims_df.columns:
+    made_up_provider = "provider_id" not in claims_df.columns
+    if made_up_provider:
         claims_df = claims_df.assign(provider_id=1)
         logger.info("No provider_id in claims — assigned provider_id=1 for all rows.")
     result["claims"] = claims_df
@@ -259,7 +330,21 @@ def _ensure_claims_keys(
     if "providers" not in result:
         logger.info("No providers file configured — deriving providers from claims data.")
         result["providers"] = _derive_providers(result["claims"])
+    _keep_source_ids(result, made_up_provider)
     return result
+
+
+def _keep_source_ids(result: dict[str, pd.DataFrame], made_up_provider: bool) -> None:
+    """Keep the source's own IDs, because loading replaces text IDs with numbers.
+
+    A made-up provider has no source ID, so reports know there is nothing to compare.
+    """
+    members, providers = result["members"], result["providers"]
+    if "member_id" in members and "person_id" not in members:
+        result["members"] = members.assign(person_id=members["member_id"])
+    if "provider_id" in providers and "source_id" not in providers:
+        source_id = None if made_up_provider else providers["provider_id"]
+        result["providers"] = providers.assign(source_id=source_id)
 
 
 def _validate_member_fk(result: dict[str, pd.DataFrame]) -> None:
@@ -334,7 +419,8 @@ def load_kaggle_data(
     Returns
     -------
     dict[str, pd.DataFrame]
-        Keys are ``"members"``, ``"providers"``, and ``"claims"``.  If the
+        Keys are ``"members"``, ``"providers"``, and ``"claims"``, plus
+        ``"conditions"`` if the config lists condition columns.  If the
         dataset config does not supply separate members or providers files they
         are derived automatically from the claims data.
 
@@ -365,10 +451,14 @@ def load_kaggle_data(
             "Check the 'files' section in config/kaggle.yaml."
         )
 
+    options = _dataset_options(config_path, active_dataset)
+    _apply_value_maps(result, options.get("value_map", {}))
     result = _ensure_claims_keys(result, run_date)
 
     if "members" in files:
         _validate_member_fk(result)
+    if "conditions" in options:
+        result["conditions"] = _member_conditions(result["members"], options["conditions"])
     if "providers" in files:
         _validate_provider_fk(result)
 

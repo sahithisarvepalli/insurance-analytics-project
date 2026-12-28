@@ -3,7 +3,8 @@
 The DW file (outputs/insurance_dw.duckdb) is rebuilt on every pipeline run:
   1. Dimensions  – dim_member, dim_provider, dim_date
   2. Fact table  – fact_claims
-  3. Summaries   – summary_kpis, summary_monthly, summary_paid_to_billed, summary_network
+  3. Summaries   – summary_kpis, summary_monthly, summary_paid_to_billed, summary_network,
+                   summary_provider, summary_condition
 
 The rebuild is one transaction that commits only after the quality checks pass,
 so a failed run leaves the previous load untouched for readers and reports.
@@ -36,13 +37,15 @@ from .utils import get_engine, logger
 _DEFAULT_DW_PATH = "outputs/insurance_dw.duckdb"
 _DEFAULT_REPORT_DIR = "build/reports"
 
-# Every transform output splits the same claims, so each must add up to the same totals.
+# Each of these splits the same claims, so each must add up to the same totals.
+# condition_summary.csv is not here: a member with two conditions counts in both.
 _TRANSFORM_FILES = (
     "kpis.csv",
     "monthly.csv",
     "paid_to_billed.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
+    "provider_summary.csv",
 )
 
 
@@ -302,7 +305,7 @@ def _evaluate_references(results: dict) -> list:
 
 
 def load_summaries(dw: duckdb.DuckDBPyConnection, output_dir: str = "outputs") -> None:
-    """Create or replace the four summary tables from existing CSV transform outputs.
+    """Create or replace the summary tables from existing CSV transform outputs.
 
     Parameters
     ----------
@@ -315,6 +318,8 @@ def load_summaries(dw: duckdb.DuckDBPyConnection, output_dir: str = "outputs") -
     _load_summary_csv(dw, "summary_monthly", os.path.join(output_dir, "monthly.csv"))
     _load_summary_csv(dw, "summary_paid_to_billed", os.path.join(output_dir, "paid_to_billed.csv"))
     _load_summary_csv(dw, "summary_network", os.path.join(output_dir, "network_summary.csv"))
+    _load_summary_csv(dw, "summary_provider", os.path.join(output_dir, "provider_summary.csv"))
+    _load_summary_csv(dw, "summary_condition", os.path.join(output_dir, "condition_summary.csv"))
 
 
 def run_dw_load(

@@ -64,6 +64,8 @@ _TRANSFORM_FILES = (
     "paid_to_billed.csv",
     "network_summary.csv",
     "diagnosis_summary.csv",
+    "provider_summary.csv",
+    "condition_summary.csv",
 )
 
 # The quality checks src/dw_load.py runs before it commits, in plain words.
@@ -647,7 +649,7 @@ def build_index_html(
     {summaries}
     {build_diagnostics_html(clients, run)}
   </main>
-  <footer>Sample data is public Kaggle data mapped to two example clients.</footer>
+  <footer>Sample data is public Kaggle data mapped to example clients.</footer>
   <script>
     {_HEALTH_JS}
     checkHealth({json.dumps(runs_api)}, {STALE_AFTER_HOURS});

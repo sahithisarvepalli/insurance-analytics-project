@@ -19,11 +19,13 @@ import pandas as pd
 import pytest
 
 from src.generate_html_report import (
+    _condition_content,
     _kpis_content,
     _model_content,
     _monthly_content,
     _network_content,
     _normalize_network,
+    _provider_content,
     generate_dashboard,
     main,
 )
@@ -306,3 +308,35 @@ def test_generated_html_does_not_load_from_cdn_script_tag(tmp_path):
     # is injected to load Plotly externally.
     assert 'src="https://cdn.plot.ly/' not in html
     assert "plotly-latest.min.js" not in html
+
+
+@pytest.mark.unit
+def test_groups_with_many_claims_but_few_members_are_hidden():
+    """40 claims from 3 people still describe 3 people."""
+    providers = pd.DataFrame(
+        {
+            "source_id": ["PRV-FEW", "PRV-MANY"],
+            "claims": [40, 60],
+            "members": [3, 50],
+            "paid_total": [9000.0, 5000.0],
+            "paid_avg": [225.0, 83.33],
+        }
+    )
+    page = _provider_content(providers)
+    assert "PRV-MANY" in page
+    assert "PRV-FEW" not in page
+    assert "are not shown" in page
+
+    conditions = pd.DataFrame(
+        {
+            "condition": ["Rare", "Diabetes", None],
+            "members": [2, 50, 30],
+            "claims": [30, 90, 60],
+            "paid_total": [9000.0, 5000.0, 900.0],
+            "paid_per_member": [4500.0, 100.0, 30.0],
+        }
+    )
+    page = _condition_content(conditions)
+    assert "Diabetes" in page
+    assert "None listed" in page
+    assert "Rare" not in page

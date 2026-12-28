@@ -18,6 +18,7 @@ on:
           - all
           - client_a
           - client_b
+          - client_c
       seed-db:
         description: >
           When true, seed the DB with fixed test fixtures instead of a live
@@ -67,7 +68,7 @@ jobs:
           INPUT: ${{ inputs.client }}
         run: |
           if [ -z "$INPUT" ] || [ "$INPUT" = "all" ]; then
-            echo 'value=["client_a","client_b"]' >> "$GITHUB_OUTPUT"
+            echo 'value=["client_a","client_b","client_c"]' >> "$GITHUB_OUTPUT"
           else
             echo "value=[\"$INPUT\"]" >> "$GITHUB_OUTPUT"
           fi
@@ -114,6 +115,12 @@ jobs:
 
       - name: Setup Python environment
         uses: ./.github/actions/setup-python-env
+
+      # A client whose claims stop in the past sets data_as_of, so ages are right for its claims.
+      - name: Set the run date
+        run: |
+          as_of=$(python -c "import os, yaml; print(yaml.safe_load(open('config/clients/' + os.environ['CLIENT'] + '.yaml')).get('data_as_of', ''))")
+          if [ -n "$as_of" ]; then echo "RUN_DATE=$as_of" >> "$GITHUB_ENV"; fi
 
       # ── Load client data ────────────────────────────────────────────────────
       # CI (seed-db: true): load a 20-row file in the client's own layout, the
@@ -167,6 +174,8 @@ jobs:
         run: |
           name=$(python -c "import os, yaml; c = os.environ['CLIENT']; print(yaml.safe_load(open(f'config/clients/{c}.yaml')).get('client_name', c))")
           echo "value=$name" >> "$GITHUB_OUTPUT"
+          note=$(python -c "import os, yaml; c = os.environ['CLIENT']; print(yaml.safe_load(open(f'config/clients/{c}.yaml')).get('data_note', '').strip())")
+          echo "note=$note" >> "$GITHUB_OUTPUT"
 
       # Row counts per stage + quality check results, read by the Pages site.
       - name: Collect pipeline stats
@@ -194,10 +203,12 @@ jobs:
       - name: Generate interactive HTML dashboard
         env:
           CLIENT_NAME: ${{ steps.client_name.outputs.value }}
+          DATA_NOTE: ${{ steps.client_name.outputs.note }}
         run: |
           python -m src.generate_html_report \
             --output-dir "outputs/$CLIENT" \
             --client-name "$CLIENT_NAME" \
+            --data-note "$DATA_NOTE" \
             --out "outputs/$CLIENT/dashboard.html"
 
       # ── GitHub Actions Job Summary ──────────────────────────────────────────

@@ -74,3 +74,70 @@ datasets:
         # It is not mapped, so diagnosis_code stays empty.
         "Date of Admission": service_date # admission dt  → service_date
         Hospital: region # hospital name     → region
+
+  # -------------------------------------------------------------------------
+  # Dataset 4 — Synthetic Medicare claims for 2009. No real patients.
+  # https://www.kaggle.com/datasets/rohitrox/healthcare-provider-fraud-detection-analysis
+  # A copy of the CMS DE-SynPUF public files. Source, licence and what is left out,
+  # including the fraud label: docs/data-sources.md
+  # -------------------------------------------------------------------------
+  medicare_synthetic:
+    owner: rohitrox
+    dataset: healthcare-provider-fraud-detection-analysis
+    dest_dir: data/kaggle/medicare_synthetic
+
+    files:
+      # Claims come in one file per setting. The key is loaded as place_of_service.
+      claims:
+        Inpatient: Train_Inpatientdata-1542865627584.csv
+        Outpatient: Train_Outpatientdata-1542865627584.csv
+      members: Train_Beneficiarydata-1542865627584.csv
+
+    amount_name: reimbursed amount # InscClaimAmtReimbursed, spelled out
+
+    column_map:
+      claims:
+        BeneID: member_id
+        Provider: provider_id
+        ClaimStartDt: service_date
+        ClmDiagnosisCode_1: diagnosis_code # main diagnosis, ICD-9 without the dot
+        InscClaimAmtReimbursed: paid_amount
+        # ClmProcedureCode_1 is not mapped: the file dropped leading zeros, so code 66
+        # could be 66 or 00.66, and only 4% of claims have one.
+      members:
+        BeneID: member_id
+        DOB: dob
+        Gender: gender
+        State: region
+
+    # Codes and labels from the CMS codebook:
+    # https://www.cms.gov/files/document/de-10-codebook.pdf-0
+    value_map:
+      members:
+        gender: {1: Male, 2: Female}
+        region: # SSA state codes, not FIPS
+          {
+          1: "AL", 2: "AK", 3: "AZ", 4: "AR", 5: "CA", 6: "CO", 7: "CT", 8: "DE", 9: "DC", 10:
+          "FL", 11: "GA", 12: "HI", 13: "ID", 14: "IL", 15: "IN", 16: "IA", 17: "KS", 18: "KY",
+          19: "LA", 20: "ME", 21: "MD", 22: "MA", 23: "MI", 24: "MN", 25: "MS", 26: "MO", 27:
+          "MT", 28: "NE", 29: "NV", 30: "NH", 31: "NJ", 32: "NM", 33: "NY", 34: "NC", 35: "ND",
+          36: "OH", 37: "OK", 38: "OR", 39: "PA", 41: "RI", 42: "SC", 43: "SD", 44: "TN", 45:
+          "TX", 46: "UT", 47: "VT", 49: "VA", 50: "WA", 51: "WV", 52: "WI", 53: "WY", 54: "Other"
+          }
+
+    # Yes/no member columns that become chronic conditions.
+    conditions:
+      present: ["1", "Y"]
+      columns:
+        ChronicCond_Alzheimer: Alzheimer's or dementia
+        ChronicCond_Heartfailure: Heart failure
+        ChronicCond_KidneyDisease: Chronic kidney disease
+        ChronicCond_Cancer: Cancer
+        ChronicCond_ObstrPulmonary: COPD
+        ChronicCond_Depression: Depression
+        ChronicCond_Diabetes: Diabetes
+        ChronicCond_IschemicHeart: Ischemic heart disease
+        ChronicCond_Osteoporasis: Osteoporosis
+        ChronicCond_rheumatoidarthritis: Arthritis
+        ChronicCond_stroke: Stroke
+        RenalDiseaseIndicator: End-stage renal disease

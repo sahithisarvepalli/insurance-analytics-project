@@ -6,7 +6,7 @@ The pipeline has two independent schedulers with separate databases.
 | --- | --- | --- |
 | Runs on | GitHub's runners, throwaway PostgreSQL | Your machine, the dev container's `db` |
 | Schedule | Daily 18:30 UTC; GitHub often starts it a few hours late | Daily 06:00 UTC |
-| Data | Both clients | The active dataset in `config/kaggle.yaml` |
+| Data | All clients | The active dataset in `config/kaggle.yaml` |
 | Output | The Pages site and each dashboard as an artifact | CSVs, warehouse and Excel report in `outputs/` |
 
 ## GitHub Actions
@@ -26,7 +26,9 @@ deploys.
 
 **Add a client to the nightly run:** add its YAML to `config/clients/` with a `kaggle_dataset`, then add
 its ID to the `set-matrix` job and the `client` options in `client-analytics.yml`. CI also needs a small
-made-up file in the client's layout, `tests/fixtures/clients/<client>.csv`.
+made-up file in the client's layout, `tests/fixtures/clients/<client>.csv`. If the claims stop in the past, set `data_as_of` in the YAML: the
+run uses it as `RUN_DATE`, so ages fit the claims. Check the licence first
+([data-sources.md](data-sources.md#add-a-source)).
 
 **Secrets** (Settings → Secrets and variables → Actions):
 

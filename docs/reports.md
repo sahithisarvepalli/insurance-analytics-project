@@ -28,6 +28,8 @@ empty, and the dashboard and run summary name what is missing:
 | Paid-to-billed | `billed_amount` |
 | Network | `in_network` |
 | Diagnosis | `diagnosis_code` |
+| Providers | `provider_id` |
+| Chronic conditions | `conditions` in `config/kaggle.yaml` |
 
 Paid-to-billed is paid over billed. It is not a loss ratio, which compares claims with premiums, and no
 source has premiums.
@@ -36,7 +38,8 @@ To bring a report back, map the column in `config/kaggle.yaml` or `config/client
 
 Amounts carry the source file's own name, such as "Total billing amount". The database column is still
 `paid_amount`; `load.py` stores the source name as its comment, and `transform.py` copies it to
-`amount_name.txt`.
+`amount_name.txt`. If the source name is an abbreviation, `amount_name` in `config/kaggle.yaml` spells it
+out.
 
 ## Build locally
 

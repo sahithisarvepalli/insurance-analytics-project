@@ -25,6 +25,8 @@ _SUBJECT = {
     "paid_to_billed": "billed_total",
     "network_summary": "in_network",
     "diagnosis_summary": "diagnosis_code",
+    "provider_summary": "source_id",
+    "condition_summary": "condition",
 }
 
 
@@ -69,5 +71,9 @@ def not_supplied(summary: str, df: pd.DataFrame | None) -> bool:
 def supplied_columns(df: pd.DataFrame, amount: str) -> pd.DataFrame:
     """Drop the columns the source did not supply and name the amounts as the source does."""
     empty = [c for c in df.columns if len(df) and df[c].isna().all()]
-    names = {"paid_total": f"Total {amount}", "paid_avg": f"Average {amount}"}
+    names = {
+        "paid_total": f"Total {amount}",
+        "paid_avg": f"Average {amount}",
+        "paid_per_member": f"{amount.capitalize()} per member",
+    }
     return df.drop(columns=empty).rename(columns=names)
