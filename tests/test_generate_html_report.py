@@ -20,6 +20,7 @@ import pytest
 
 from src.generate_html_report import (
     _condition_content,
+    _diagnosis_content,
     _kpis_content,
     _model_content,
     _monthly_content,
@@ -340,3 +341,11 @@ def test_groups_with_many_claims_but_few_members_are_hidden():
     assert "Diabetes" in page
     assert "None listed" in page
     assert "Rare" not in page
+
+
+@pytest.mark.unit
+def test_numeric_diagnosis_codes_are_labels_not_numbers():
+    df = pd.DataFrame(
+        {"diagnosis_code": ["4019", "4280"], "claims": [50, 40], "paid_total": [900.0, 800.0]}
+    )
+    assert _diagnosis_content(df).count('"type":"category"') == 2

@@ -674,6 +674,8 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
         yaxis2={"autorange": "reversed"},
         showlegend=False,
     )
+    # ICD-9 codes such as 4019 are labels; without this Plotly draws a number line.
+    fig.update_yaxes(type="category")
     fig.update_xaxes(tickprefix="$", row=1, col=1)
 
     return _fig_card(fig) + _hidden_note(df, shown)
