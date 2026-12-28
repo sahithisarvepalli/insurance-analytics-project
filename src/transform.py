@@ -4,6 +4,7 @@ import argparse
 import os
 
 import pandas as pd
+from sqlalchemy.engine import Engine
 
 from .paths import safe_path
 from .run_date import add_run_date_argument, age_band, age_on, resolve_run_date
@@ -13,6 +14,41 @@ from .utils import get_engine, logger
 _PAID_AMOUNT_COL = "paid_amount"
 _BILLED_AMOUNT_COL = "billed_amount"
 _ALLOWED_AMOUNT_COL = "allowed_amount"
+
+# A member with three conditions counts under each, so these rows do not add up to all claims.
+# Members with none share the row with an empty condition.
+_CONDITION_QUERY = """
+    SELECT mc.condition,
+           COUNT(DISTINCT c.member_id) AS members,
+           COUNT(*) AS claims,
+           SUM(c.paid_amount) AS paid_total
+    FROM insurance.claim c
+    LEFT JOIN insurance.member_condition mc ON mc.member_id = c.member_id
+    GROUP BY mc.condition
+    ORDER BY paid_total DESC, mc.condition
+"""
+
+
+def _provider_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Return claims, members and costs of each provider, highest paid total first."""
+    return (
+        df.groupby(["provider_id", "source_id"], dropna=False)
+        .agg(
+            claims=("claim_id", "count"),
+            members=("member_id", "nunique"),
+            paid_total=(_PAID_AMOUNT_COL, "sum"),
+            paid_avg=(_PAID_AMOUNT_COL, "mean"),
+        )
+        .reset_index()
+        .sort_values(["paid_total", "provider_id"], ascending=[False, True])
+    )
+
+
+def _condition_summary(eng: Engine) -> pd.DataFrame:
+    """Return members, claims and costs of each chronic condition."""
+    df = pd.read_sql(_CONDITION_QUERY, eng)
+    df["paid_per_member"] = (df["paid_total"] / df["members"]).round(2)
+    return df
 
 
 def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | None = None):
@@ -46,7 +82,8 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
         m.dob,
         m.region AS member_region,
         m.effective_date,
-        p.in_network
+        p.in_network,
+        p.source_id
     FROM insurance.claim c
     JOIN insurance.member m ON c.member_id = m.member_id
     JOIN insurance.provider p ON c.provider_id = p.provider_id
@@ -146,9 +183,12 @@ def run_transform(output_dir: str = "outputs", run_date: pd.Timestamp | str | No
     paid_to_billed.to_csv(os.path.join(output_dir, "paid_to_billed.csv"), index=False)
     network_summary.to_csv(os.path.join(output_dir, "network_summary.csv"), index=False)
     diagnosis_summary.to_csv(os.path.join(output_dir, "diagnosis_summary.csv"), index=False)
+    _provider_summary(df).to_csv(os.path.join(output_dir, "provider_summary.csv"), index=False)
+    _condition_summary(eng).to_csv(os.path.join(output_dir, "condition_summary.csv"), index=False)
     export_amount_name(eng, output_dir)
     logger.info(
-        "Wrote %s/{kpis,monthly,paid_to_billed,network_summary,diagnosis_summary}.csv",
+        "Wrote %s/{kpis,monthly,paid_to_billed,network_summary,diagnosis_summary,"
+        "provider_summary,condition_summary}.csv",
         output_dir,
     )
 

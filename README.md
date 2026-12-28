@@ -49,6 +49,7 @@ Kaggle dataset, set `KAGGLE_USERNAME` and `KAGGLE_KEY`, then run `make kaggle-lo
 | [architecture.md](docs/architecture.md) | Stages, tables, client file rules, design decisions, known limits |
 | [orchestration.md](docs/orchestration.md) | The nightly GitHub Actions run and the Airflow DAG |
 | [reports.md](docs/reports.md) | Report outputs, missing columns, the Pages site |
+| [data-sources.md](docs/data-sources.md) | Where each dataset comes from, its licence, and what is left out |
 | [small-cell-suppression.md](docs/small-cell-suppression.md) | Why small groups are hidden in published reports |
 | [ci.md](docs/ci.md) | CI jobs, what blocks a build, releases |
 | [vision.md](docs/vision.md) | Why the project exists and what comes next |

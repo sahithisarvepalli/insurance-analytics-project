@@ -1,0 +1,39 @@
+# Client configuration for Medicare Synthetic 2009
+# ---------------------------------------------------------------------------
+# Synthetic claims from the US Medicare agency (CMS). No real patients.
+# Source and licence: docs/data-sources.md
+# Usage:
+#   python -m src.load --client-config config/clients/client_c.yaml
+# The 'files.claims' path should point to the client-supplied CSV on disk.
+# ---------------------------------------------------------------------------
+
+client_id: client_c
+client_name: "Medicare Synthetic 2009"
+
+kaggle_dataset: medicare_synthetic
+
+# The claims are from 2009. Ages are worked out on this date, not today, or every
+# member would be about 17 years too old.
+data_as_of: "2009-12-31"
+
+# Shown at the top of the dashboard.
+data_note: >-
+  Synthetic data based on the CMS DE-SynPUF public files. These are not real patients or
+  providers, and the figures say nothing about the real Medicare population. Not produced or
+  endorsed by CMS.
+
+files:
+  claims: data/clients/client_c/claims.csv
+
+column_map:
+  claims:
+    ClaimID: claim_id
+    BeneID: member_id
+    Provider: provider_id
+    ClaimStartDt: service_date
+    ClmDiagnosisCode_1: diagnosis_code
+    ClmProcedureCode_1: procedure_code
+    Reimbursed Amount: paid_amount
+    Gender: gender
+    Age: age
+    State: region

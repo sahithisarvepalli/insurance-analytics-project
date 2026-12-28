@@ -164,6 +164,7 @@ pipeline-local:
 #   CLIENT_ID        — short id used as the output sub-folder name
 #   CLIENT_NAME      — human-readable name shown on the dashboard
 #   KAGGLE_DATASET   — (optional) override active_dataset in kaggle.yaml
+#   DATA_NOTE        — (optional) where the data comes from, shown on the dashboard
 # Examples:
 #   make pipeline-client CLIENT_CONFIG=config/clients/client_a.yaml CLIENT_ID=client_a CLIENT_NAME="Acme Health Plans"
 #   make pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=healthcare_admissions CLIENT_ID=client_b CLIENT_NAME="MedTrust Group"
@@ -181,6 +182,7 @@ pipeline-client:
 	python -m src.generate_html_report \
 		--output-dir outputs/$(CLIENT_ID) \
 		--client-name "$(CLIENT_NAME)" \
+		--data-note "$(DATA_NOTE)" \
 		--out outputs/$(CLIENT_ID)/dashboard.html
 	@echo "✅ [$(CLIENT_ID)] Done → outputs/$(CLIENT_ID)/dashboard.html"
 
@@ -188,6 +190,7 @@ pipeline-all:
 	@echo "🚀 Running pipeline for all clients..."
 	$(MAKE) pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=insurance_charges    CLIENT_ID=client_a CLIENT_NAME="Acme Health Plans"
 	$(MAKE) pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=healthcare_admissions CLIENT_ID=client_b CLIENT_NAME="MedTrust Group"
+	RUN_DATE=2009-12-31 $(MAKE) pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=medicare_synthetic CLIENT_ID=client_c CLIENT_NAME="Medicare Synthetic 2009" DATA_NOTE="Synthetic data based on the CMS DE-SynPUF public files. Not real patients."
 	@echo "✅ All pipelines complete — run 'make serve-dashboard' to view all dashboards."
 
 airflow-up:

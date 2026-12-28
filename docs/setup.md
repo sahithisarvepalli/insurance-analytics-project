@@ -46,7 +46,7 @@ make pipeline-local
 **All clients**, using the same Kaggle datasets as the live site:
 
 ```bash
-make pipeline-all    # writes outputs/client_a/ and outputs/client_b/
+make pipeline-all    # writes one folder per client in outputs/
 ```
 
 **A client CSV.** Save it at the path in the client's YAML, for example `data/clients/client_b/claims.csv`:

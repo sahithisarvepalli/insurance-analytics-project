@@ -512,3 +512,20 @@ def test_load_kaggle_data_fk_validation_raises_when_providers_have_missing_ids(t
     )
     with pytest.raises(ValueError, match="missing provider_id"):
         load_kaggle_data(cfg_path)
+
+
+@pytest.mark.unit
+def test_a_code_missing_from_the_value_map_stops_the_load(tmp_path):
+    """A new state code must not load as an empty region."""
+    dest_dir = tmp_path / "kaggle"
+    dest_dir.mkdir()
+    pd.DataFrame({"state": [5, 99, None], "paid_amount": [1.0, 2.0, 3.0]}).to_csv(
+        dest_dir / "claims.csv", index=False
+    )
+    cfg_path = _write_config(tmp_path, col_map={"claims": {"state": "region"}})
+    config = yaml.safe_load(open(cfg_path, encoding="utf-8"))
+    config["datasets"]["test_ds"]["value_map"] = {"claims": {"region": {5: "CA"}}}
+    with open(cfg_path, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(config, fh)
+    with pytest.raises(ValueError, match="region.*99"):
+        load_kaggle_data(cfg_path)

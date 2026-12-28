@@ -23,7 +23,8 @@ What is built is in [architecture.md](architecture.md), including its
 | Late-arriving claims | Picked up by the next full refresh | Recompute only the affected months |
 | Policy, billing and premium | Not covered | Possible later phase |
 
-A better test bed than Kaggle is the
+The Medicare client uses one year of the CMS synthetic claims, copied to Kaggle ([data-sources.md](data-sources.md)).
+All three years, with doctor visits and prescriptions, are in the
 [CMS synthetic Medicare claims](https://www.cms.gov/Research-Statistics-Data-and-Systems/Downloadable-Public-Use-Files/SynPUFs):
 public, no real patients, and real claims layouts.
 

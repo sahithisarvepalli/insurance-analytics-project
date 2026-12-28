@@ -24,7 +24,7 @@ transform CSVs, for its summary tables.
 | ----- | -------------- | ------ | -------------- |
 | Ingest | `kaggle_ingest.py`, `client_ingest.py` | DataFrames in the pipeline schema | `PROC IMPORT` |
 | Load | `load.py` | `insurance.member`, `insurance.provider`, `insurance.claim` | `LIBNAME` + `PROC SQL` |
-| Transform | `transform.py` | `kpis`, `monthly`, `paid_to_billed`, `network_summary` and `diagnosis_summary` CSVs | `PROC MEANS` / `PROC SQL` |
+| Transform | `transform.py` | `kpis`, `monthly`, `paid_to_billed`, `network_summary`, `diagnosis_summary`, `provider_summary` and `condition_summary` CSVs | `PROC MEANS` / `PROC SQL` |
 | Model | `model.py` | `model_metrics.csv`: how well a logistic regression finds the top 10% of members by paid amount ([details](#the-high-cost-model)) | `PROC LOGISTIC` |
 | Warehouse | `dw_load.py` | `insurance_dw.duckdb`, `dw_quality.json` | `PROC DATASETS` |
 | Reports | `report.py`, `generate_html_report.py` | `insurance_summary.xlsx`, `dashboard.html` | `ODS EXCEL` / `ODS HTML` |
@@ -36,9 +36,10 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 
 ## Tables
 
-**PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `provider` and
-`claim`. Text member and provider IDs are replaced with integer keys on load;
-`person_id` keeps the source's member ID.
+**PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `member_condition`,
+`provider` and `claim`. Text member and provider IDs are replaced with integer keys on load;
+`person_id` and `provider.source_id` keep the source's IDs. `member_condition` has one row per member
+and chronic condition, and is filled only by a Kaggle dataset with `conditions` in its config.
 
 **DuckDB** ([DDL](../src/sql/ddl_dw.sql)):
 
@@ -48,7 +49,7 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 | `dim_provider` | `insurance.provider` |
 | `dim_date` | Generated: 1990-01-01 to one year after the run date |
 | `fact_claims` | `insurance.claim` |
-| `summary_kpis`, `summary_monthly`, `summary_paid_to_billed`, `summary_network` | The matching transform CSVs |
+| `summary_kpis`, `summary_monthly`, `summary_paid_to_billed`, `summary_network`, `summary_provider`, `summary_condition` | The matching transform CSVs |
 
 `run_quality_checks` in `dw_load.py` fails the load if:
 
@@ -59,7 +60,8 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 - a dimension key is NULL
 
 It also fails if the claim count or paid total in `fact_claims` or any transform CSV differs from
-PostgreSQL (`unmatched_totals`).
+PostgreSQL (`unmatched_totals`). `condition_summary.csv` is not compared, because a member with two
+conditions counts in both.
 
 ## The high-cost model
 
@@ -118,8 +120,8 @@ These load without an error:
 
 - **Kaggle files are not checked for layout changes.** If a mapped column is renamed at the
   source, it loads as empty and its report disappears without an error.
-- **Kaggle claims have made-up IDs.** Neither dataset has member or provider IDs, so each claim is its own
-  member and all claims share provider 1.
+- **Acme and MedTrust have made-up IDs.** Their Kaggle files have no member or provider IDs, so each claim
+  is its own member and all claims share provider 1. The provider report is left out for them.
 - **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
   with the source CSV.
 - **Repeated claims are caught only by `claim_id`.** A client file without that column, or a Kaggle file,

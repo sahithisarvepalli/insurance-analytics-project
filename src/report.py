@@ -11,6 +11,8 @@ includes the following worksheets:
 * **NetworkUtilization** — in-network vs out-of-network claim counts, costs,
   and network penetration percentages.
 * **DiagnosisSummary** — claims and costs ranked by ICD diagnosis code.
+* **Providers** — claims, members and costs of each provider.
+* **ChronicConditions** — members and costs by chronic condition.
 * **Model_Metrics** — how well the model finds high-cost members it was not trained on.
 
 A worksheet or column the source file has no data for is left out. Amounts carry the
@@ -53,6 +55,8 @@ _REQUIRED_PAID_TO_BILLED_COLUMNS = {
 }
 _REQUIRED_NETWORK_COLUMNS = {"in_network", "claims", "paid_total", "paid_avg", "utilization_pct"}
 _REQUIRED_DIAGNOSIS_COLUMNS = {"diagnosis_code", "claims", "paid_total", "paid_avg", "billed_total"}
+_REQUIRED_PROVIDER_COLUMNS = {"source_id", "claims", "members", "paid_total", "paid_avg"}
+_REQUIRED_CONDITION_COLUMNS = {"condition", "members", "claims", "paid_total", "paid_per_member"}
 
 
 def validate_kpis(df: pd.DataFrame) -> None:
@@ -92,12 +96,28 @@ def validate_diagnosis_summary(df: pd.DataFrame) -> None:
         raise ValueError(f"Diagnosis summary output is missing required columns: {sorted(missing)}")
 
 
+def validate_provider_summary(df: pd.DataFrame) -> None:
+    """Raise ValueError if the provider summary DataFrame is missing required columns."""
+    missing = _REQUIRED_PROVIDER_COLUMNS - set(df.columns)
+    if missing:
+        raise ValueError(f"Provider summary output is missing required columns: {sorted(missing)}")
+
+
+def validate_condition_summary(df: pd.DataFrame) -> None:
+    """Raise ValueError if the condition summary DataFrame is missing required columns."""
+    missing = _REQUIRED_CONDITION_COLUMNS - set(df.columns)
+    if missing:
+        raise ValueError(f"Condition summary output is missing required columns: {sorted(missing)}")
+
+
 _SHEET_MAP: dict[str, str] = {
     "kpis": "KPIs",
     "monthly": "Monthly",
     "paid_to_billed": "PaidToBilled",
     "network_summary": "NetworkUtilization",
     "diagnosis_summary": "DiagnosisSummary",
+    "provider_summary": "Providers",
+    "condition_summary": "ChronicConditions",
     "model_metrics": "Model_Metrics",
 }
 
@@ -107,6 +127,8 @@ _VALIDATORS = {
     "paid_to_billed": validate_paid_to_billed,
     "network_summary": validate_network_summary,
     "diagnosis_summary": validate_diagnosis_summary,
+    "provider_summary": validate_provider_summary,
+    "condition_summary": validate_condition_summary,
 }
 
 
@@ -118,6 +140,8 @@ def _load_outputs(output_dir: str = "outputs") -> dict[str, pd.DataFrame | None]
         "paid_to_billed": _read_output("paid_to_billed.csv", output_dir),
         "network_summary": _read_output("network_summary.csv", output_dir),
         "diagnosis_summary": _read_output("diagnosis_summary.csv", output_dir),
+        "provider_summary": _read_output("provider_summary.csv", output_dir),
+        "condition_summary": _read_output("condition_summary.csv", output_dir),
         "model_metrics": _read_output("model_metrics.csv", output_dir),
     }
 

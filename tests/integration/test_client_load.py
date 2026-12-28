@@ -39,6 +39,12 @@ _REPO = Path(__file__).resolve().parents[2]
             39550.0,
             (2001, "2023-01-12", "E11.9", "99213", 950.0, "M", "Northeast"),
         ),
+        (
+            "client_c",
+            "reimbursed amount",
+            41900.0,
+            (1, "2009-01-05", "4019", "9904", 80.0, "Male", "CA"),
+        ),
     ],
 )
 def test_client_file_reaches_every_stage(
@@ -78,7 +84,14 @@ def test_client_file_reaches_every_stage(
     assert tuple(counts) == (10, 5)
     assert tuple(row) == first_claim
 
-    for name in ("kpis", "monthly", "paid_to_billed", "network_summary", "diagnosis_summary"):
+    for name in (
+        "kpis",
+        "monthly",
+        "paid_to_billed",
+        "network_summary",
+        "diagnosis_summary",
+        "provider_summary",
+    ):
         df = pd.read_csv(f"{out}/{name}.csv")
         assert (df["claims"].sum(), df["paid_total"].sum()) == (20, paid_total), name
     assert read_amount_name(out) == amount

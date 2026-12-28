@@ -13,6 +13,8 @@ Charts included
 * **Paid-to-Billed** — billed / allowed / paid amounts side-by-side with paid-to-billed %.
 * **Network Utilization** — pie chart of in-network vs out-of-network claims.
 * **Diagnosis Summary** — top-10 ICD codes ranked by paid total.
+* **Providers** — the ten providers with the highest paid totals.
+* **Chronic Conditions** — paid amount per member and members, by condition.
 * **Model Metrics** — how well the model finds high-cost members it was not trained on.
 
 Groups with fewer than 11 claims are never shown (see ``src/privacy.py``).
@@ -163,6 +165,7 @@ _HTML_TEMPLATE = """\
       font-size: 1rem;
       font-style: italic;
     }}
+    .data-note {{ padding: 12px 20px 0; background: #fff; color: #212121; font-size: 0.85rem; }}
     .left-out {{ padding: 12px 20px 0; background: #fff; color: #666; font-size: 0.85rem; }}
     footer {{
       text-align: center;
@@ -179,6 +182,7 @@ _HTML_TEMPLATE = """\
     <small>Generated {timestamp} UTC</small>
   </header>
 
+  {data_note}
   {left_out}
   <div class="tabs">
     {tab_buttons}
@@ -670,9 +674,92 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
         yaxis2={"autorange": "reversed"},
         showlegend=False,
     )
+    # ICD-9 codes such as 4019 are labels; without this Plotly draws a number line.
+    fig.update_yaxes(type="category")
     fig.update_xaxes(tickprefix="$", row=1, col=1)
 
     return _fig_card(fig) + _hidden_note(df, shown)
+
+
+def _large_enough(df: pd.DataFrame, key: str) -> pd.DataFrame:
+    """Return the rows of *df* with enough claims and enough members to publish.
+
+    Many claims can still belong to one person, so members are checked too.
+    """
+    shown = suppress_small_groups(df, [key])
+    return shown[shown["members"] >= MIN_CLAIMS]
+
+
+def _two_bars(
+    df: pd.DataFrame, label: str, bars: list[tuple[str, str, str]], left_margin: int
+) -> go.Figure:
+    """Draw two bar charts side by side with one row per *label*, first row on top.
+
+    Each bar is ``(column, title, colour)``. The first one is in dollars.
+    """
+    fig = make_subplots(
+        rows=1, cols=2, subplot_titles=[title for _, title, _ in bars], horizontal_spacing=0.05
+    )
+    for col, (column, title, colour) in enumerate(bars, start=1):
+        fig.add_trace(
+            go.Bar(x=df[column], y=df[label], orientation="h", marker_color=colour, name=title),
+            row=1,
+            col=col,
+        )
+    fig.update_layout(
+        height=460,
+        margin={"t": 50, "b": 40, "l": left_margin, "r": 20},
+        paper_bgcolor="white",
+        plot_bgcolor="#F8FAFD",
+        showlegend=False,
+    )
+    fig.update_yaxes(autorange="reversed", type="category")
+    fig.update_yaxes(showticklabels=False, row=1, col=2)
+    fig.update_xaxes(tickprefix="$", row=1, col=1)
+    return fig
+
+
+def _provider_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
+    """Return HTML content for the Providers tab."""
+    if df is None or df.empty:
+        return '<div class="no-data">No provider data available.</div>'
+
+    shown = _large_enough(df, "source_id")
+    if shown.empty:
+        return _ALL_HIDDEN
+    top10 = shown.nlargest(10, "paid_total").astype({"source_id": str})
+    title = f"Top 10 Providers — Total {html_mod.escape(amount)}"
+    fig = _two_bars(
+        top10,
+        "source_id",
+        [("paid_total", title, _BLUE), ("claims", "Claims Count", _LIGHT_BLUE)],
+        left_margin=100,
+    )
+    return _fig_card(fig) + _hidden_note(df, shown)
+
+
+def _condition_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> str:
+    """Return HTML content for the Chronic Conditions tab."""
+    if df is None or df.empty:
+        return '<div class="no-data">No chronic condition data available.</div>'
+
+    shown = _large_enough(df, "condition")
+    if shown.empty:
+        return _ALL_HIDDEN
+    rows = shown.sort_values("paid_per_member", ascending=False)
+    rows = rows.assign(condition=rows["condition"].fillna("None listed"))
+    title = f"{html_mod.escape(amount.capitalize())} per Member"
+    fig = _two_bars(
+        rows,
+        "condition",
+        [("paid_per_member", title, _BLUE), ("members", "Members", _LIGHT_BLUE)],
+        left_margin=190,
+    )
+    overlap = (
+        '<p style="margin-top:12px;font-size:0.78rem;color:#666;">'
+        "A member with several conditions counts under each, so the bars overlap.</p>"
+    )
+    return _fig_card(fig) + overlap + _hidden_note(df, shown)
 
 
 def _model_content(df: pd.DataFrame | None) -> str:
@@ -738,6 +825,8 @@ _TABS = [
     ("paid_to_billed", "💰 Paid-to-Billed"),
     ("network", "🌐 Network"),
     ("diagnosis", "🏥 Diagnosis"),
+    ("providers", "🩺 Providers"),
+    ("conditions", "❤️ Chronic Conditions"),
     ("model", "🤖 Model Metrics"),
 ]
 
@@ -749,6 +838,8 @@ _CSV_TABS = {
     "paid_to_billed": ("paid_to_billed", _paid_to_billed_content),
     "network": ("network_summary", _network_content),
     "diagnosis": ("diagnosis_summary", _diagnosis_content),
+    "providers": ("provider_summary", _provider_content),
+    "conditions": ("condition_summary", _condition_content),
 }
 
 
@@ -767,7 +858,9 @@ def _build_tab_content(output_dir: str) -> tuple[dict[str, str], list[str]]:
     return content, missing
 
 
-def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BLUE) -> str:
+def generate_dashboard(
+    output_dir: str, client_name: str, brand_color: str = _BLUE, data_note: str = ""
+) -> str:
     """Build a self-contained HTML dashboard string from pipeline CSV outputs.
 
     Parameters
@@ -778,6 +871,8 @@ def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BL
         Human-readable client name shown in the page header.
     brand_color:
         Hex colour used for the header and tab accents.
+    data_note:
+        Where the data comes from and how it may be used, shown under the header.
 
     Returns
     -------
@@ -818,6 +913,7 @@ def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BL
         brand_color=brand_color,
         timestamp=timestamp,
         plotly_js=plotly_js,
+        data_note=f'<p class="data-note">{html_mod.escape(data_note)}</p>' if data_note else "",
         left_out=left_out,
         tab_buttons=tab_buttons,
         tab_panes=tab_panes,
@@ -827,7 +923,12 @@ def generate_dashboard(output_dir: str, client_name: str, brand_color: str = _BL
 # ── CLI entry-point ────────────────────────────────────────────────────────────
 
 
-def main(out: str, output_dir: str = "outputs", client_name: str = "Insurance Analytics") -> None:
+def main(
+    out: str,
+    output_dir: str = "outputs",
+    client_name: str = "Insurance Analytics",
+    data_note: str = "",
+) -> None:
     """Generate an interactive HTML dashboard and write it to *out*.
 
     Parameters
@@ -838,8 +939,10 @@ def main(out: str, output_dir: str = "outputs", client_name: str = "Insurance An
         Directory containing the pipeline CSV outputs to read.
     client_name:
         Client name shown in the page header.
+    data_note:
+        Where the data comes from, shown under the header.
     """
-    html = generate_dashboard(output_dir=output_dir, client_name=client_name)
+    html = generate_dashboard(output_dir, client_name, data_note=data_note)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(html)
@@ -866,10 +969,20 @@ def cli(argv: list[str] | None = None) -> None:
         default="Insurance Analytics",
         help="Client name for the dashboard header (default: Insurance Analytics).",
     )
+    ap.add_argument(
+        "--data-note",
+        default="",
+        help="Where the data comes from, shown under the header (default: nothing).",
+    )
     args = ap.parse_args(argv)
     output_dir = safe_path(args.output_dir)
     out_path = safe_path(args.out or os.path.join(args.output_dir, "dashboard.html"))
-    main(out_path, output_dir=output_dir, client_name=args.client_name)
+    main(
+        out_path,
+        output_dir=output_dir,
+        client_name=args.client_name,
+        data_note=args.data_note,
+    )
 
 
 if __name__ == "__main__":

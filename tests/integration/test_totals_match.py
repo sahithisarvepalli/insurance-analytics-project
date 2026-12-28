@@ -31,6 +31,8 @@ def test_claims_without_region_or_network_stay_in_every_output(tmp_path):
 
     def with_blanks(*args, **kwargs):
         df = real_read_sql(*args, **kwargs)
+        if "in_network" not in df:  # the chronic condition query
+            return df
         df["in_network"] = df["in_network"].astype(object)
         df.loc[0, "member_region"] = None
         df.loc[1, "in_network"] = None

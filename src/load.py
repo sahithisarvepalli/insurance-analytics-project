@@ -25,6 +25,8 @@ _WIDTHS = {
     "region": 50,
     "specialty": 80,
     "person_id": 50,
+    "source_id": 50,
+    "condition": 50,
 }
 
 
@@ -75,7 +77,9 @@ def load_from_kaggle(
     """
     dfs = load_kaggle_data(config_path, active_dataset, run_date)
     amount = kaggle_amount_name(config_path, active_dataset)
-    _insert_dataframes(dfs["members"], dfs["providers"], dfs["claims"], amount)
+    _insert_dataframes(
+        dfs["members"], dfs["providers"], dfs["claims"], amount, dfs.get("conditions")
+    )
     logger.info("Done loading Kaggle data.")
 
 
@@ -160,10 +164,12 @@ def _insert_dataframes(
     providers_df,
     claims_df,
     amount: str,
+    conditions_df: pd.DataFrame | None = None,
 ) -> None:
-    """Apply DDL, trim columns to schema, and insert all three DataFrames.
+    """Apply DDL, trim columns to schema, and insert the DataFrames.
 
-    *amount* is the source's own name for the paid amount.
+    *amount* is the source's own name for the paid amount. *conditions_df* has one row
+    per member and chronic condition, if the source lists them.
     """
     negative = int((claims_df["paid_amount"] < 0).sum()) if "paid_amount" in claims_df else 0
     if negative:
@@ -182,16 +188,29 @@ def _insert_dataframes(
         claims_df = claims_df[[c for c in claim_cols if c in claims_df.columns]]
 
         providers_df, claims_df = _map_to_surrogate(providers_df, "provider_id", claims_df)
+        if conditions_df is None:
+            conditions_df = pd.DataFrame(columns=["member_id", "condition"])
+        _, conditions_df = _map_to_surrogate(members_df, "member_id", conditions_df)
         members_df, claims_df = _map_to_surrogate(members_df, "member_id", claims_df)
 
         # claim_id is BIGSERIAL and not referenced by any FK; drop string values
         # so Postgres auto-generates valid integer PKs.
         claims_df = claims_df.drop(columns=["claim_id"], errors="ignore")
 
-        frames = {"claims": claims_df, "members": members_df, "providers": providers_df}
+        frames = {
+            "claims": claims_df,
+            "members": members_df,
+            "providers": providers_df,
+            "conditions": conditions_df,
+        }
         _check_widths(frames)
 
-        for table, df in (("member", members_df), ("provider", providers_df), ("claim", claims_df)):
+        for table, df in (
+            ("member", members_df),
+            ("member_condition", conditions_df),
+            ("provider", providers_df),
+            ("claim", claims_df),
+        ):
             df.to_sql(table, con, schema=_SCHEMA, if_exists=_IF_EXISTS, index=False)
 
 
