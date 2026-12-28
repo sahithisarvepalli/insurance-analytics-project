@@ -5,8 +5,8 @@ only totals are published. No source file is committed or shared from this repo.
 
 | Client | Kaggle dataset | Licence on Kaggle | What it is |
 | ------ | -------------- | ----------------- | ---------- |
-| Acme Health Plans | [mirichoi0218/insurance](https://www.kaggle.com/datasets/mirichoi0218/insurance) | LICENCE_A | Insurance charges per person. No IDs or names |
-| MedTrust Group | [prasad22/healthcare-dataset](https://www.kaggle.com/datasets/prasad22/healthcare-dataset) | LICENCE_B | Synthetic hospital admissions |
+| Acme Health Plans | [mirichoi0218/insurance](https://www.kaggle.com/datasets/mirichoi0218/insurance) | DbCL 1.0 (open) | Textbook sample of insurance charges. No IDs or names |
+| MedTrust Group | [prasad22/healthcare-dataset](https://www.kaggle.com/datasets/prasad22/healthcare-dataset) | CC0 1.0 (public domain) | Synthetic hospital admissions |
 | Medicare Synthetic 2009 | [rohitrox/healthcare-provider-fraud-detection-analysis](https://www.kaggle.com/datasets/rohitrox/healthcare-provider-fraud-detection-analysis) | CC0 1.0 (public domain) | Synthetic Medicare claims |
 
 The client names are made up. No real insurer or hospital group is described.
