@@ -8,6 +8,7 @@ not a payment. ``load.py`` stores that name as the comment on ``insurance.claim.
 
 from __future__ import annotations
 
+import json
 import os
 
 import pandas as pd
@@ -77,3 +78,21 @@ def supplied_columns(df: pd.DataFrame, amount: str) -> pd.DataFrame:
         "paid_per_member": f"{amount.capitalize()} per member",
     }
     return df.drop(columns=empty).rename(columns=names)
+
+
+def read_data_check(output_dir: str) -> tuple[bool, str] | None:
+    """Say whether the figures match the loaded data, from the checks src/dw_load.py saved.
+
+    Returns (passed, message), or None when the checks have not run.
+    """
+    path = os.path.join(output_dir, "dw_quality.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        checks = json.load(fh)["checks"]
+    if checks["status"] != "ok" or checks.get("unmatched_totals") != 0:
+        return False, "Data check failed: these figures are under review and may change."
+    return True, (
+        f"Data check passed: the {checks['fact_claims_count']:,} claims and "
+        f"total {read_amount_name(output_dir)} behind these charts match the loaded data."
+    )

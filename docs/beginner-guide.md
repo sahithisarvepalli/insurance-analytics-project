@@ -43,7 +43,10 @@ client. Open it before you read on. You will see:
 - how many claims each client has, and the total and average amount
 - charts by region, and by month where the file has dates
 - how well the model finds high-cost members
-- under "How this run was built and checked", the row counts and checks behind the figures
+- whether the claim count and total on each dashboard match the loaded data
+
+The [pipeline details page](https://sahithisarvepalli.github.io/insurance-analytics-project/pipeline-details.html)
+has the row counts and checks behind the figures.
 
 Nobody updates that page by hand. A run every night downloads the data, works everything out again, checks
 it, and publishes only if something changed.

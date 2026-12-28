@@ -131,6 +131,7 @@ jobs:
           else
             echo "### Pages: deploy skipped, $why. The live site stays as it is." >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "[Pipeline details]($BASE_URL/pipeline-details.html): row counts and checks of the live site." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare sanitized Pages content
         if: steps.compare.outputs.changed == 'true'
