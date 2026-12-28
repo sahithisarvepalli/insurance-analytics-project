@@ -137,7 +137,7 @@ def test_build_site_publishes_only_html(tmp_path):
     assert published == ["client_a/dashboard.html", "index.html", "pipeline-details.html"]
     index = (pages / "index.html").read_text()
     assert 'href="client_a/dashboard.html"' in index
-    assert 'href="pipeline-details.html"' in index
+    assert "pipeline-details.html" not in index  # linked from the README and run summary only
     details = (pages / "pipeline-details.html").read_text()
     assert 'href="index.html"' in details
     assert "https://github.com/me/repo/actions/runs/99" in details

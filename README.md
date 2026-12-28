@@ -9,6 +9,9 @@ and HTML reports.
 **Live reports:** [sahithisarvepalli.github.io/insurance-analytics-project](https://sahithisarvepalli.github.io/insurance-analytics-project/),
 built from public Kaggle data, not real client data.
 
+**Pipeline details:** [row counts, data checks and star schema](https://sahithisarvepalli.github.io/insurance-analytics-project/pipeline-details.html)
+of the run behind the live reports.
+
 ## How it works
 
 ```

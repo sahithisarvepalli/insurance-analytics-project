@@ -624,7 +624,8 @@ def build_index_html(
 ) -> str:
     """Return the client portal page.
 
-    It shows headline figures and dashboard links, and links to the details page.
+    It shows headline figures and dashboard links. The details page is linked from
+    the README and the run summary, not from here.
     """
     generated_at = generated_at or _utc_now()
     summaries = (
@@ -663,7 +664,6 @@ def build_index_html(
     are from the last good run and stay in place until it is fixed.</div>
   <main>
     {summaries}
-    <p><a href="{DETAILS_PAGE}">Pipeline details</a></p>
   </main>
   <footer>Sample data is public Kaggle data mapped to example clients.</footer>
   <script>

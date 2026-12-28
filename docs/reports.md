@@ -49,14 +49,18 @@ but not the workbook; for that, run `python -m src.report`. For SQL on the wareh
 
 ## The site
 
-The [hub page](https://sahithisarvepalli.github.io/insurance-analytics-project/) has two parts:
+The [hub page](https://sahithisarvepalli.github.io/insurance-analytics-project/) shows claims, total
+amount and average per claim for each client, with a link to its dashboard. A banner shows if the last
+check failed or none has passed in 48 hours.
 
-- **Clients:** claims, total amount and average per claim for each client, with a link to its dashboard.
-  A banner shows if the last check failed or none has passed in 48 hours.
-- **Pipeline details:** a link to a separate page with row counts per stage, warehouse check results and
-  the star schema.
+Each dashboard says whether its claim count and total match the loaded data.
 
-The page reads the date of the last data check from GitHub's public API, so that date stays current
+Row counts per stage, warehouse check results and the star schema are on the
+[pipeline details page](https://sahithisarvepalli.github.io/insurance-analytics-project/pipeline-details.html).
+Only the README, these docs and the nightly run's **Summary** link to it. It is public, so nothing private
+goes on it.
+
+The hub page reads the date of the last data check from GitHub's public API, so that date stays current
 without a new deploy.
 
 ## How it is deployed

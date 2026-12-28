@@ -21,6 +21,9 @@ Groups with fewer than 11 claims are never shown (see ``src/privacy.py``).
 A tab is left out, and named at the top of the page, when the source file has no data
 for it (see ``src/source_data.py``). Amounts carry the source file's own name.
 
+One line under the header says whether the claim count and total match the loaded data,
+from the checks ``src/dw_load.py`` saved.
+
 Usage
 -----
     python -m src.generate_html_report \\
@@ -41,10 +44,7 @@ import pandas as pd
 
 from .paths import safe_path
 from .privacy import MIN_CLAIMS, suppress_small_groups
-from .source_data import DEFAULT_AMOUNT, not_supplied, read_amount_name
-
-# Use PEP 604 union types (X | Y) instead of typing.Optional
-
+from .source_data import DEFAULT_AMOUNT, not_supplied, read_amount_name, read_data_check
 
 try:
     import plotly
@@ -166,6 +166,8 @@ _HTML_TEMPLATE = """\
       font-style: italic;
     }}
     .data-note {{ padding: 12px 20px 0; background: #fff; color: #212121; font-size: 0.85rem; }}
+    .data-check {{ padding: 12px 20px 0; background: #fff; color: #2E7D32; font-size: 0.85rem; }}
+    .data-check.failed {{ color: #C62828; }}
     .left-out {{ padding: 12px 20px 0; background: #fff; color: #666; font-size: 0.85rem; }}
     footer {{
       text-align: center;
@@ -183,7 +185,7 @@ _HTML_TEMPLATE = """\
   </header>
 
   {data_note}
-  {left_out}
+  {notes}
   <div class="tabs">
     {tab_buttons}
   </div>
@@ -858,6 +860,21 @@ def _build_tab_content(output_dir: str) -> tuple[dict[str, str], list[str]]:
     return content, missing
 
 
+def _notes(output_dir: str, missing: list[str]) -> str:
+    """Return the lines under the header: the data check result and the tabs left out."""
+    notes = ""
+    if result := read_data_check(output_dir):
+        passed, message = result
+        css = "data-check" if passed else "data-check failed"
+        notes += f'<p class="{css}">{html_mod.escape(message)}</p>'
+    if missing:
+        names = ", ".join(tab_id.replace("_", " ") for tab_id in missing)
+        notes += (
+            f'<p class="left-out">Not shown, because the source file lacks the data: {names}.</p>'
+        )
+    return notes
+
+
 def generate_dashboard(
     output_dir: str, client_name: str, brand_color: str = _BLUE, data_note: str = ""
 ) -> str:
@@ -887,13 +904,6 @@ def generate_dashboard(
 
     tab_content_map, missing = _build_tab_content(output_dir)
     tabs = [(tab_id, label) for tab_id, label in _TABS if tab_id in tab_content_map]
-    left_out = ""
-    if missing:
-        names = ", ".join(tab_id.replace("_", " ") for tab_id in missing)
-        left_out = (
-            f'<p class="left-out">Not shown, because the source file lacks the data: {names}.</p>'
-        )
-
     tab_buttons = "\n    ".join(
         f'<button class="tab-btn" data-tab="{tab_id}" onclick="showTab(\'{tab_id}\')">'
         f"{label}</button>"
@@ -914,7 +924,7 @@ def generate_dashboard(
         timestamp=timestamp,
         plotly_js=plotly_js,
         data_note=f'<p class="data-note">{html_mod.escape(data_note)}</p>' if data_note else "",
-        left_out=left_out,
+        notes=_notes(output_dir, missing),
         tab_buttons=tab_buttons,
         tab_panes=tab_panes,
     )

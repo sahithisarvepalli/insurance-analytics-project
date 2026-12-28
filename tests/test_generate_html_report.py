@@ -13,6 +13,7 @@ Tests verify that:
 
 from __future__ import annotations
 
+import json
 import pathlib
 
 import pandas as pd
@@ -349,3 +350,28 @@ def test_numeric_diagnosis_codes_are_labels_not_numbers():
         {"diagnosis_code": ["4019", "4280"], "claims": [50, 40], "paid_total": [900.0, 800.0]}
     )
     assert _diagnosis_content(df).count('"type":"category"') == 2
+
+
+@pytest.mark.parametrize(
+    ("checks", "shown", "not_shown"),
+    [
+        (
+            {"fact_claims_count": 1338, "unmatched_totals": 0, "status": "ok"},
+            "Data check passed: the 1,338 claims",
+            "Data check failed",
+        ),
+        # An earlier check failed, so the totals were never compared.
+        (
+            {"fact_claims_count": 1338, "status": "failed"},
+            "Data check failed",
+            "Data check passed",
+        ),
+        (None, "<header>", "Data check"),
+    ],
+)
+def test_dashboard_says_whether_figures_match_the_loaded_data(tmp_path, checks, shown, not_shown):
+    if checks is not None:
+        (tmp_path / "dw_quality.json").write_text(json.dumps({"checks": checks}))
+    html = generate_dashboard(str(tmp_path), "Acme")
+    assert shown in html
+    assert not_shown not in html
