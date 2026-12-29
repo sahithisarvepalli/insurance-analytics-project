@@ -30,9 +30,9 @@ CREATE TABLE IF NOT EXISTS fact_claims (
     member_id         BIGINT,
     provider_id       BIGINT,
     date_key          DATE,
-    billed_amount     DOUBLE,
-    allowed_amount    DOUBLE,
-    paid_amount       DOUBLE,
+    billed_amount     DECIMAL(12,2),
+    allowed_amount    DECIMAL(12,2),
+    paid_amount       DECIMAL(12,2),
     diagnosis_code    VARCHAR(8),
     procedure_code    VARCHAR(8),
     place_of_service  VARCHAR(20)

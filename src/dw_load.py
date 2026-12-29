@@ -222,26 +222,31 @@ def run_quality_checks(dw: duckdb.DuckDBPyConnection) -> dict:
     return results
 
 
+def _cents(amount) -> int:
+    """Return *amount* in whole cents, so totals compare exactly instead of as floats."""
+    return round(float(amount or 0) * 100)
+
+
 def unmatched_totals(dw: duckdb.DuckDBPyConnection, engine: Engine, output_dir: str) -> list[str]:
     """Compare claim count and paid total in Postgres with fact_claims and each transform CSV.
 
-    Returns one message per output that differs (empty list = all match).
+    Totals are compared in whole cents. Returns one message per output that differs
+    (empty list = all match).
     """
     totals_sql = "SELECT COUNT(*) AS claims, COALESCE(SUM(paid_amount), 0) AS paid_total FROM "
     source = pd.read_sql(totals_sql + "insurance.claim", engine).iloc[0]
-    claims, paid = int(source["claims"]), float(source["paid_total"])
+    claims, paid = int(source["claims"]), _cents(source["paid_total"])
 
-    found = {"fact_claims": dw.execute(totals_sql + "fact_claims").fetchone() or (0, 0.0)}
+    found = {"fact_claims": dw.execute(totals_sql + "fact_claims").fetchone() or (0, 0)}
     for name in _TRANSFORM_FILES:
         df = pd.read_csv(os.path.join(output_dir, name))
         found[name] = (df["claims"].sum(), df["paid_total"].sum())
 
     return [
-        f"{name} has {int(n):,} claims and {float(total):,.2f} paid; "
-        f"PostgreSQL has {claims:,} and {paid:,.2f}"
+        f"{name} has {int(n):,} claims and {_cents(total) / 100:,.2f} paid; "
+        f"PostgreSQL has {claims:,} and {paid / 100:,.2f}"
         for name, (n, total) in found.items()
-        # Paid amounts are whole cents, so under half a cent is only float rounding.
-        if int(n) != claims or abs(float(total) - paid) >= 0.005
+        if int(n) != claims or _cents(total) != paid
     ]
 
 
