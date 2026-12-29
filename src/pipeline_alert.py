@@ -27,6 +27,9 @@ QA_FILE = "dw_quality.json"
 # What to do when a step fails, keyed by the step name in client-analytics.yml.
 STEP_FIXES = {
     "Ingest Kaggle dataset": [
+        'If the log says a file "is not usable", the dataset changed its layout or values. '
+        "Compare the columns it lists with `column_map` in `config/kaggle.yaml` and fix the "
+        "mapping, not the check.",
         "Check that the `KAGGLE_USERNAME` and `KAGGLE_KEY` secrets are set and the key has "
         "not expired (Kaggle → Settings → API → Create new token).",
         "Check that the dataset in `config/kaggle.yaml` or the client's YAML still exists "
@@ -51,6 +54,10 @@ STEP_FIXES = {
     ],
     "Collect pipeline stats": [
         "Check that the warehouse load wrote `dw_quality.json` and the transform CSVs exist.",
+    ],
+    "Write job summary": [
+        "Check the log for a missing CSV or column in `src/job_summary.py`. Reproduce with "
+        "`python -m src.job_summary --output-dir outputs/<client> --client <client>`.",
     ],
     "Generate analytics report": [
         "Check the log for a missing summary table or column in `src/report.py`.",

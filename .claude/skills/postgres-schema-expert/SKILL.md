@@ -17,8 +17,9 @@ and claims, all in one transaction. So:
 - Every successful load and `make db-reset` deletes all existing data. Never point them at a database you must keep.
 - There are no migrations. Edit the DDL and reload.
 - A failed load changes nothing. Fix the cause and reload.
-- Text member and provider IDs become integer keys, and `person_id` keeps the source's member ID. `claim_id` from the source is dropped and
-  PostgreSQL assigns a new one.
+- Text member and provider IDs become integer keys, and `person_id` keeps the source's member ID.
+  PostgreSQL assigns `claim_id`; the source's claim ID is kept as `source_claim_id`.
+- `claim.member_id`, `provider_id` and `paid_amount` are `NOT NULL`.
 - DataFrame columns that are not in the table are dropped without an error.
 
 ## Add or change a column
@@ -27,7 +28,7 @@ and claims, all in one transaction. So:
    the file on it.
 2. `src/load.py`: for a text column, add its width to `_WIDTHS`. A longer value
    is an error.
-3. `src/client_ingest.py`: add it to `_REQUIRED` or `_OPTIONAL`, or client files that contain it are
+3. `src/file_contract.py`: add it to `REQUIRED` or `OPTIONAL`, or client files that contain it are
    rejected.
 4. If a source lacks it, leave it empty. Never add a default value.
 5. If the warehouse needs it, edit `src/sql/ddl_dw.sql` and the matching `load_*` function in

@@ -32,7 +32,8 @@ transform CSVs, for its summary tables.
 
 Shared code: `utils.py` (database connection), `run_date.py` (the run date), `paths.py` (keeps
 command-line paths inside the repo), `privacy.py` ([small cell suppression](small-cell-suppression.md)),
-`source_data.py` ([missing columns and amount names](reports.md#missing-columns)).
+`source_data.py` ([missing columns and amount names](reports.md#missing-columns)), `file_contract.py`
+(the [file checks](#client-file-rules) for client and Kaggle files).
 
 ## Tables
 

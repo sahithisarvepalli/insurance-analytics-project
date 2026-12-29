@@ -7,7 +7,7 @@ site. Python 3.11. GitHub Actions runs it every night.
 
 | Path | Holds | Rule |
 | --- | --- | --- |
-| `src/` | One module per stage, run as `python -m src.<stage>` | Shared code goes in `utils.py`, `run_date.py`, `paths.py`, `privacy.py` or `source_data.py` |
+| `src/` | One module per stage, run as `python -m src.<stage>` | Shared code goes in `utils.py`, `run_date.py`, `paths.py`, `privacy.py`, `source_data.py` or `file_contract.py` |
 | `src/sql/` | PostgreSQL and DuckDB tables | The only place tables are defined |
 | `config/clients/` | One YAML column map per client | A new client layout is config, not code |
 | `tests/` | pytest; `integration/` tests the warehouse | |
