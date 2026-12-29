@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from src.file_contract import SourceFileError
 from src.kaggle_ingest import (
     _derive_members,
     _derive_providers,
@@ -238,8 +239,15 @@ def test_download_dataset_raises_without_credentials(monkeypatch, tmp_path):
 # ────────────────────────────────────────────────────────────────────────────
 
 
+_CHARGES = {"claims": {"charges": "paid_amount"}}
+
+
 def _write_config(tmp_path, active_dataset="test_ds", extra_files=None, col_map=None):
-    """Write a minimal Kaggle YAML config to a temp file and return its path."""
+    """Write a minimal Kaggle YAML config to a temp file and return its path.
+
+    The default map names the amount in ``_write_claims_csv``; pass ``{}`` for a file
+    that already uses the pipeline's column names.
+    """
     files = extra_files or {"claims": "claims.csv"}
     config = {
         "active_dataset": active_dataset,
@@ -249,7 +257,7 @@ def _write_config(tmp_path, active_dataset="test_ds", extra_files=None, col_map=
                 "dataset": "test_dataset",
                 "dest_dir": str(tmp_path / "kaggle"),
                 "files": files,
-                "column_map": col_map or {},
+                "column_map": _CHARGES if col_map is None else col_map,
             }
         },
     }
@@ -418,7 +426,7 @@ def test_load_kaggle_data_derived_members_use_kaggle_demographics(tmp_path):
             "region": ["East", "West"],
         }
     ).to_csv(claims_path, index=False)
-    cfg_path = _write_config(tmp_path)
+    cfg_path = _write_config(tmp_path, col_map={})
     result = load_kaggle_data(cfg_path)
     members = result["members"]
     assert members["dob"].notna().all(), "dob must be derived from age"
@@ -465,6 +473,7 @@ def test_load_kaggle_data_fk_validation_raises_when_members_have_missing_ids(tmp
     cfg_path = _write_config(
         tmp_path,
         extra_files={"claims": "claims.csv", "members": "members.csv"},
+        col_map={},
     )
     with pytest.raises(ValueError, match="missing member_id"):
         load_kaggle_data(cfg_path)
@@ -509,6 +518,7 @@ def test_load_kaggle_data_fk_validation_raises_when_providers_have_missing_ids(t
     cfg_path = _write_config(
         tmp_path,
         extra_files={"claims": "claims.csv", "providers": "providers.csv"},
+        col_map={},
     )
     with pytest.raises(ValueError, match="missing provider_id"):
         load_kaggle_data(cfg_path)
@@ -528,4 +538,61 @@ def test_a_code_missing_from_the_value_map_stops_the_load(tmp_path):
     with open(cfg_path, "w", encoding="utf-8") as fh:
         yaml.safe_dump(config, fh)
     with pytest.raises(ValueError, match="region.*99"):
+        load_kaggle_data(cfg_path)
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# File contract: a Kaggle file fails loudly, as a client file does
+# ────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_a_renamed_source_column_stops_the_load(tmp_path):
+    """A mapped column the source renamed must not load as an empty column."""
+    dest_dir = tmp_path / "kaggle"
+    dest_dir.mkdir()
+    pd.DataFrame({"charges": [1.0], "gender_code": ["M"]}).to_csv(
+        dest_dir / "claims.csv", index=False
+    )
+    cfg_path = _write_config(
+        tmp_path, col_map={"claims": {"charges": "paid_amount", "sex": "gender"}}
+    )
+    with pytest.raises(SourceFileError, match="'sex' is in the column map but not in the file"):
+        load_kaggle_data(cfg_path)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("column", "values", "message"),
+    [
+        ("charges", ["100", "N/A"], r"'paid_amount' has 1 value\(s\) that are not a number"),
+        ("charges", ["100", ""], r"'paid_amount' has 1 empty value"),
+        ("member_id", ["M1", ""], r"'member_id' has 1 empty value"),
+        (
+            "service_date",
+            ["2023-01-01", "31/01/2023"],
+            r"'service_date' has 1 value\(s\) that are not a date",
+        ),
+    ],
+)
+def test_a_bad_value_stops_the_load(tmp_path, column, values, message):
+    dest_dir = tmp_path / "kaggle"
+    dest_dir.mkdir()
+    claims = pd.DataFrame(
+        {"charges": ["100", "200"], "member_id": ["M1", "M2"], "service_date": ["2023-01-01"] * 2}
+    )
+    claims[column] = values
+    claims.to_csv(dest_dir / "claims.csv", index=False)
+    cfg_path = _write_config(tmp_path)
+    with pytest.raises(SourceFileError, match=message):
+        load_kaggle_data(cfg_path, run_date="2024-01-01")
+
+
+@pytest.mark.unit
+def test_a_file_without_an_amount_stops_the_load(tmp_path):
+    dest_dir = tmp_path / "kaggle"
+    dest_dir.mkdir()
+    pd.DataFrame({"member_id": [1]}).to_csv(dest_dir / "claims.csv", index=False)
+    cfg_path = _write_config(tmp_path, col_map={})
+    with pytest.raises(SourceFileError, match="'paid_amount' is missing"):
         load_kaggle_data(cfg_path)

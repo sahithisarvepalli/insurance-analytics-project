@@ -34,7 +34,7 @@ Only the **Today** column is built.
 
 | Area | Today | Next | Target |
 | ---- | ----- | ---- | ------ |
-| Layout changes | Client files checked before load; Kaggle files not | Check Kaggle files too | Contracts in the [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/home) format |
+| Layout changes | Client and Kaggle files checked before load | A check report per load | Contracts in the [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/home) format |
 | Load | Full refresh in one transaction | Upsert plus a `load_audit` table | Only new or changed rows |
 | Reconciliation | Counts and paid totals must match from PostgreSQL onwards | Compare with the source file too | A gate at every stage |
 | Member history | Overwritten | [Type 2](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/) `dim_member` | History in every dimension |

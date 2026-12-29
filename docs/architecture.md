@@ -98,6 +98,11 @@ the load with an error naming the client, the file and each column.
 
 Members and providers are derived from the claims file when a client sends no separate files.
 
+Kaggle files go through the same checks in `kaggle_ingest.py`, with a smaller required set, because
+a Kaggle file has fewer columns. A file stops the load when a column named in its column map is gone,
+a mapped value has the wrong type, `paid_amount` is missing or blank, a member, provider or service
+date is blank, or a claim is dated outside the warehouse's range. Unmapped Kaggle columns are dropped.
+
 These load without an error:
 
 - **Negative amounts** count as reversals and reduce the totals. The load logs how many there are.
@@ -118,8 +123,6 @@ These load without an error:
 
 ## Known limits
 
-- **Kaggle files are not checked for layout changes.** If a mapped column is renamed at the
-  source, it loads as empty and its report disappears without an error.
 - **Acme and MedTrust have made-up IDs.** Their Kaggle files have no member or provider IDs, so each claim
   is its own member and all claims share provider 1. The provider report is left out for them.
 - **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared

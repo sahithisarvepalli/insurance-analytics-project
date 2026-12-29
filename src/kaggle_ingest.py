@@ -28,6 +28,7 @@ import pathlib
 import pandas as pd
 import yaml
 
+from .file_contract import SourceFileError, blank, check_contract, describe
 from .run_date import resolve_run_date
 from .source_data import amount_name
 
@@ -35,6 +36,13 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = "config/kaggle.yaml"
 _CODE_COLUMNS = ("diagnosis_code", "procedure_code")
+
+# A Kaggle file has fewer columns than a client file: missing IDs are made up and other
+# columns stay empty. The amount is what every report is about, so it is required.
+# Every schema column the file does have is still type-checked (src/file_contract.py).
+_REQUIRED = {"claims": {"paid_amount": "number"}}
+# Keys that, when present, must be filled in: a blank one would load as an empty key.
+_NOT_BLANK = {"claims": ("member_id", "provider_id", "service_date")}
 
 # ────────────────────────────────────────────────────────────────────────────
 # Credential helpers
@@ -253,8 +261,14 @@ def _load_role_files(
     dest_dir: str,
     files: dict,
     col_maps: dict,
+    run_date: pd.Timestamp | str | None = None,
 ) -> dict[str, pd.DataFrame]:
-    """Read each configured file into a DataFrame and apply column mapping."""
+    """Read each configured file, apply its column map and check it against the file contract.
+
+    A file stops the load, with every problem listed, when a mapped column is gone (the
+    source changed its layout), a mapped value has the wrong type, the amount or a key
+    is blank, or a claim is dated outside the warehouse's range.
+    """
     parts: dict[str, list[pd.DataFrame]] = {}
     for role, place, filename in _role_paths(files):
         path = os.path.join(dest_dir, filename)
@@ -266,7 +280,12 @@ def _load_role_files(
         col_map = col_maps.get(role, {})
         # Codes are text: read as a number, diagnosis "0389" would lose its first digit.
         codes = {source: str for source, target in col_map.items() if target in _CODE_COLUMNS}
-        df = pd.read_csv(path, dtype=codes).rename(columns=col_map)
+        # Only blank cells are missing, so a stray "N/A" in an amount is caught, not read as empty.
+        raw = pd.read_csv(path, dtype=codes, keep_default_na=False, na_values=[""])
+        df = raw.rename(columns=col_map)
+        problems = _missing_mapped_columns(raw, col_map) + _check_source(df, role, run_date)
+        if problems:
+            raise SourceFileError("Kaggle source", path, problems)
         if place is not None:
             df["place_of_service"] = place
         parts.setdefault(role, []).append(df)
@@ -275,6 +294,29 @@ def _load_role_files(
         role: frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
         for role, frames in parts.items()
     }
+
+
+def _missing_mapped_columns(df: pd.DataFrame, col_map: dict) -> list[str]:
+    """Columns the map names that the file no longer has: a renamed column would load empty."""
+    return [
+        f"column '{source}' is in the column map but not in the file"
+        for source in col_map
+        if source not in df.columns
+    ]
+
+
+def _check_source(df: pd.DataFrame, role: str, run_date: pd.Timestamp | str | None) -> list[str]:
+    """Return one message per broken rule in a mapped Kaggle frame (empty list = OK)."""
+    problems = check_contract(df, role, "ISO8601", run_date, required=_REQUIRED.get(role, {}))
+    for col in _NOT_BLANK.get(role, ()):
+        if col in df.columns:
+            empty = blank(df[col])
+            if empty.any():
+                problems.append(
+                    f"column '{col}' has {int(empty.sum())} empty value(s) "
+                    f"({describe(df[col], empty)})"
+                )
+    return problems
 
 
 def _apply_value_maps(result: dict[str, pd.DataFrame], value_maps: dict) -> None:
@@ -443,7 +485,7 @@ def load_kaggle_data(
     else:
         logger.info("Using cached Kaggle data from %s", dest_dir)
 
-    result = _load_role_files(dest_dir, files, col_maps)
+    result = _load_role_files(dest_dir, files, col_maps, run_date)
 
     if "claims" not in result:
         raise ValueError(
