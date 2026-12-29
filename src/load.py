@@ -105,10 +105,14 @@ def _map_to_surrogate(dim_df: pd.DataFrame, key: str, fk_df: pd.DataFrame):
         numeric_dim.isna().sum() == dim_df[key].isna().sum()
         and numeric_dim.nunique() == dim_df[key].nunique()
     ):
+        numeric_fk = pd.to_numeric(fk_df[key], errors="coerce")
+        # A key that is not a number, or not in the dimension, would load as NULL or break
+        # the foreign key with a database error. Name it instead.
+        _raise_on_unmapped_keys(fk_df[key], fk_df[key].notna() & ~numeric_fk.isin(numeric_dim), key)
         dim_df = dim_df.copy()
         dim_df[key] = numeric_dim.astype("Int64")
         fk_df = fk_df.copy()
-        fk_df[key] = pd.to_numeric(fk_df[key], errors="coerce").astype("Int64")
+        fk_df[key] = numeric_fk.astype("Int64")
         return dim_df, fk_df
 
     # Create consistent mapping based on the dimension's non-null unique values.
@@ -119,7 +123,7 @@ def _map_to_surrogate(dim_df: pd.DataFrame, key: str, fk_df: pd.DataFrame):
     mapping = {orig: i + 1 for i, orig in enumerate(uniques)}
 
     fk_ids = fk_df[key].astype("string")
-    _raise_on_unmapped_keys(fk_ids, mapping, key)
+    _raise_on_unmapped_keys(fk_ids, fk_ids.notna() & ~fk_ids.isin(mapping), key)
 
     dim_df = dim_df.copy()
     dim_df[key] = orig_vals.map(mapping).astype("Int64")
@@ -129,9 +133,8 @@ def _map_to_surrogate(dim_df: pd.DataFrame, key: str, fk_df: pd.DataFrame):
     return dim_df, fk_df
 
 
-def _raise_on_unmapped_keys(fk_ids: pd.Series, mapping: dict, key: str) -> None:
-    """Raise ValueError if a non-null foreign key has no entry in *mapping*."""
-    missing_mask = fk_ids.notna() & ~fk_ids.isin(mapping)
+def _raise_on_unmapped_keys(fk_ids: pd.Series, missing_mask: pd.Series, key: str) -> None:
+    """Raise ValueError naming the foreign keys that *missing_mask* marks as unmapped."""
     if not missing_mask.any():
         return
     # Limit to 100 before materialising to avoid large memory allocation.
@@ -197,7 +200,7 @@ def _insert_dataframes(
         # claim_id is the warehouse key and Postgres numbers it. The source's own claim ID
         # is kept as source_claim_id, so a published figure can be traced to its file line.
         if "claim_id" in claims_df.columns:
-            source_claim_id = claims_df["claim_id"].astype("string").str.strip()
+            source_claim_id = claims_df["claim_id"].astype("string").str.strip().replace("", pd.NA)
             claims_df = claims_df.drop(columns=["claim_id"]).assign(source_claim_id=source_claim_id)
 
         frames = {
