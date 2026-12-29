@@ -35,12 +35,18 @@ def suppress_small_groups(df: pd.DataFrame, by: list[str], count: str = "claims"
     return df
 
 
-def publishable(df: pd.DataFrame, key: str) -> pd.DataFrame:
+def publishable(df: pd.DataFrame, key: str, overlapping: bool = False) -> pd.DataFrame:
     """Return the rows of *df* with enough claims and enough members to publish.
 
     Many claims can still belong to one person, so a group counts as its claims or its
     members, whichever is fewer. Counting it that way inside the suppression, not as a
     filter after it, keeps the hidden groups from being worked out as a difference.
+
+    Groups that *overlap*, such as chronic conditions where one member counts under
+    each condition they have, do not add up to a published total, so no difference can
+    reveal a hidden one. Only the small groups themselves are dropped.
     """
     sized = df.assign(_size=df[["claims", "members"]].min(axis=1))
+    if overlapping:
+        return sized[sized["_size"] >= MIN_CLAIMS].drop(columns="_size")
     return suppress_small_groups(sized, [key], count="_size").drop(columns="_size")

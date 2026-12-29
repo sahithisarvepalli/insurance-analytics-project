@@ -736,7 +736,7 @@ def _condition_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     if df is None or df.empty:
         return '<div class="no-data">No chronic condition data available.</div>'
 
-    shown = publishable(df, "condition")
+    shown = publishable(df, "condition", overlapping=True)
     if shown.empty:
         return _ALL_HIDDEN
     rows = shown.sort_values("paid_per_member", ascending=False)

@@ -49,7 +49,7 @@ In the third column, 80 − 20 − 50 = 10, so A is not hidden at all. Hiding B 
 | ----- | ------------ |
 | Dashboard, Monthly Trends | One line for all regions combined if any region's month is too small. Otherwise one line per region |
 | Dashboard, other charts | Small groups are left out, with a note under the chart |
-| Dashboard, Providers and Chronic Conditions | A group counts as its claims or its members, whichever is fewer, because many claims can belong to one person. Both steps above use that count |
+| Dashboard, Providers and Chronic Conditions | A group counts as its claims or its members, whichever is fewer, because many claims can belong to one person. Providers use that count in both steps above. Conditions overlap, because a member counts under each, so they never add up to a total and only step 1 applies |
 | Workflow job summary | Same rule, and at most 20 rows per table |
 | Workflow artifacts | A live run uploads only the dashboard and row counts, because anyone signed in to GitHub can download artifacts of a public repository |
 

@@ -54,15 +54,28 @@ def test_a_group_with_few_members_is_hidden_with_a_partner():
     """
     df = pd.DataFrame(
         {
-            "condition": ["Rare", "Common", "Usual"],
+            "provider": ["P-ONE", "P-MID", "P-BIG"],
             "claims": [40, 200, 300],
             "members": [1, 150, 160],
             "paid_total": [90000.0, 50000.0, 60000.0],
         }
     )
-    shown = publishable(df, "condition")
-    assert shown["condition"].tolist() == ["Usual"]
+    shown = publishable(df, "provider")
+    assert shown["provider"].tolist() == ["P-BIG"]
     assert list(shown.columns) == list(df.columns)
+
+
+def test_overlapping_groups_drop_only_the_small_ones():
+    """A member counts under each condition, so the conditions never add up to a total."""
+    df = pd.DataFrame(
+        {
+            "condition": ["Rare", "Common", "Usual"],
+            "claims": [40, 200, 300],
+            "members": [1, 15, 160],
+        }
+    )
+    shown = publishable(df, "condition", overlapping=True)
+    assert shown["condition"].tolist() == ["Common", "Usual"]
 
 
 def _monthly(claims: list[int]) -> pd.DataFrame:
