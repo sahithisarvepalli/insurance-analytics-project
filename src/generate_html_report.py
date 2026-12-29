@@ -43,7 +43,7 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from .paths import safe_path
-from .privacy import MIN_CLAIMS, suppress_small_groups
+from .privacy import MIN_CLAIMS, publishable, suppress_small_groups
 from .source_data import DEFAULT_AMOUNT, not_supplied, read_amount_name, read_data_check
 
 try:
@@ -683,17 +683,6 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     return _fig_card(fig) + _hidden_note(df, shown)
 
 
-def _large_enough(df: pd.DataFrame, key: str) -> pd.DataFrame:
-    """Return the rows of *df* with enough claims and enough members to publish.
-
-    Many claims can still belong to one person, so a group counts as its claims or its
-    members, whichever is fewer. Counting it that way inside the suppression, not as a
-    filter after it, keeps the hidden groups from being worked out as a difference.
-    """
-    sized = df.assign(_size=df[["claims", "members"]].min(axis=1))
-    return suppress_small_groups(sized, [key], count="_size").drop(columns="_size")
-
-
 def _two_bars(
     df: pd.DataFrame, label: str, bars: list[tuple[str, str, str]], left_margin: int
 ) -> go.Figure:
@@ -728,7 +717,7 @@ def _provider_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> 
     if df is None or df.empty:
         return '<div class="no-data">No provider data available.</div>'
 
-    shown = _large_enough(df, "source_id")
+    shown = publishable(df, "source_id")
     if shown.empty:
         return _ALL_HIDDEN
     top10 = shown.nlargest(10, "paid_total").astype({"source_id": str})
@@ -747,7 +736,7 @@ def _condition_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     if df is None or df.empty:
         return '<div class="no-data">No chronic condition data available.</div>'
 
-    shown = _large_enough(df, "condition")
+    shown = publishable(df, "condition")
     if shown.empty:
         return _ALL_HIDDEN
     rows = shown.sort_values("paid_per_member", ascending=False)
@@ -764,23 +753,6 @@ def _condition_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
         "A member with several conditions counts under each, so the bars overlap.</p>"
     )
     return _fig_card(fig) + overlap + _hidden_note(df, shown)
-
-
-# Below this AUC the ranking is too close to guessing to act on.
-_USEFUL_AUC = 0.6
-
-
-def _no_signal_note(df: pd.DataFrame) -> str:
-    """Return a warning when the model ranks members little better than guessing."""
-    auc = pd.to_numeric(df.loc[df["measure"] == "AUC", "result"], errors="coerce")
-    if auc.empty or auc.isna().all() or auc.iloc[0] >= _USEFUL_AUC:
-        return ""
-    return (
-        '<p style="margin-bottom:16px;padding:10px 14px;background:#FFF4E5;border-radius:6px;">'
-        f"With an AUC of {auc.iloc[0]:.2f}, this model is little better than guessing on this "
-        "data, so do not use it to pick members. The figures show what the data can and cannot "
-        "predict.</p>"
-    )
 
 
 def _model_content(df: pd.DataFrame | None) -> str:
@@ -803,7 +775,6 @@ def _model_content(df: pd.DataFrame | None) -> str:
       </h3>
       <p style="margin-bottom:16px;">A logistic regression predicts which members are in the top 10%
       by total amount. It is tested on members it was not trained on.</p>
-      {_no_signal_note(df)}
       <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
         {rows_html}
       </table>

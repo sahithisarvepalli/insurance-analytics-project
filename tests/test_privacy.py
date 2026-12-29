@@ -8,12 +8,11 @@ import pytest
 from src.generate_html_report import (
     _diagnosis_content,
     _kpis_content,
-    _large_enough,
     _monthly_content,
     _network_content,
     _paid_to_billed_content,
 )
-from src.privacy import suppress_small_groups
+from src.privacy import publishable, suppress_small_groups
 
 
 def _regions(claims: dict[str, int]) -> pd.DataFrame:
@@ -61,7 +60,7 @@ def test_a_group_with_few_members_is_hidden_with_a_partner():
             "paid_total": [90000.0, 50000.0, 60000.0],
         }
     )
-    shown = _large_enough(df, "condition")
+    shown = publishable(df, "condition")
     assert shown["condition"].tolist() == ["Usual"]
     assert list(shown.columns) == list(df.columns)
 

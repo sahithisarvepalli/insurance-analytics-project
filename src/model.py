@@ -36,6 +36,8 @@ _TEST_SHARE = 0.2
 _MIN_HIGH_COST = 55
 # A region or other category with fewer training members than this joins one shared group.
 _MIN_CATEGORY = 100
+# Below this AUC the ranking is too close to guessing to pick members with.
+_USEFUL_AUC = 0.6
 
 
 def _build_features(
@@ -91,7 +93,7 @@ def _measure(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> list[tuple[str, 
     auc = roc_auc_score(y_test, model.predict_proba(x_test)[:, 1])
     found = recall_score(y_test, flagged)
     correct = precision_score(y_test, flagged, zero_division=0)
-    return [
+    rows = [
         ("AUC", f"{auc:.2f}", "0.5 is guessing and 1 is perfect"),
         ("High-cost members found", f"{found:.0%}", "Share of high-cost members the model flags"),
         (
@@ -101,6 +103,15 @@ def _measure(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> list[tuple[str, 
         ),
         ("Members tested", f"{len(y_test):,}", "Held back from training"),
     ]
+    if auc < _USEFUL_AUC:
+        rows.append(
+            (
+                "Verdict",
+                "Close to guessing",
+                f"An AUC under {_USEFUL_AUC} is too close to guessing to pick members with",
+            )
+        )
+    return rows
 
 
 def _not_trained(X: pd.DataFrame, y: pd.Series) -> str | None:

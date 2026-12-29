@@ -83,8 +83,8 @@ Accuracy is not reported, because calling nobody high-cost is already 90% accura
 | High-cost members found | Share of high-cost members the model flags | The share of members flagged |
 | Correct flags | Share of flagged members who are high-cost | 10% |
 
-With an AUC under 0.6 the dashboard says the model is little better than guessing on that data,
-so the figures are not read as a model to act on.
+With an AUC under 0.6, `model_metrics.csv` adds a "Close to guessing" verdict, which the dashboard,
+workbook and job summary all show, so the scores are not read as a model to act on.
 
 ## Client file rules
 

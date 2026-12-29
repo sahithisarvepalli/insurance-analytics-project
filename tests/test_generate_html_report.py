@@ -277,21 +277,6 @@ def test_model_metrics_are_html_escaped():
     assert "&amp;" in html
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize(("auc", "warned"), [("0.54", True), ("0.60", False), ("0.98", False)])
-def test_a_model_close_to_guessing_is_flagged(auc, warned):
-    metrics = pd.DataFrame(
-        {"measure": ["AUC", "Members tested"], "result": [auc, "100"], "meaning": ["", ""]}
-    )
-    assert ("little better than guessing" in _model_content(metrics)) == warned
-
-
-@pytest.mark.unit
-def test_an_untrained_model_is_not_flagged():
-    metrics = pd.DataFrame({"measure": ["Model"], "result": ["Not trained"], "meaning": ["x"]})
-    assert "little better than guessing" not in _model_content(metrics)
-
-
 # ────────────────────────────────────────────────────────────────────────────
 # Offline self-containment — CDN fallback removed
 # ────────────────────────────────────────────────────────────────────────────

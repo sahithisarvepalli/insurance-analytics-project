@@ -33,3 +33,14 @@ def suppress_small_groups(df: pd.DataFrame, by: list[str], count: str = "claims"
         keep = (claims >= MIN_CLAIMS) & ((smaller == 0) | (smaller >= MIN_CLAIMS))
         df = df.merge(groups.loc[keep, keys], on=keys)
     return df
+
+
+def publishable(df: pd.DataFrame, key: str) -> pd.DataFrame:
+    """Return the rows of *df* with enough claims and enough members to publish.
+
+    Many claims can still belong to one person, so a group counts as its claims or its
+    members, whichever is fewer. Counting it that way inside the suppression, not as a
+    filter after it, keeps the hidden groups from being worked out as a difference.
+    """
+    sized = df.assign(_size=df[["claims", "members"]].min(axis=1))
+    return suppress_small_groups(sized, [key], count="_size").drop(columns="_size")
