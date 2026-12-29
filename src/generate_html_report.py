@@ -686,10 +686,12 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
 def _large_enough(df: pd.DataFrame, key: str) -> pd.DataFrame:
     """Return the rows of *df* with enough claims and enough members to publish.
 
-    Many claims can still belong to one person, so members are checked too.
+    Many claims can still belong to one person, so a group counts as its claims or its
+    members, whichever is fewer. Counting it that way inside the suppression, not as a
+    filter after it, keeps the hidden groups from being worked out as a difference.
     """
-    shown = suppress_small_groups(df, [key])
-    return shown[shown["members"] >= MIN_CLAIMS]
+    sized = df.assign(_size=df[["claims", "members"]].min(axis=1))
+    return suppress_small_groups(sized, [key], count="_size").drop(columns="_size")
 
 
 def _two_bars(

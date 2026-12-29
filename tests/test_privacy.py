@@ -8,6 +8,7 @@ import pytest
 from src.generate_html_report import (
     _diagnosis_content,
     _kpis_content,
+    _large_enough,
     _monthly_content,
     _network_content,
     _paid_to_billed_content,
@@ -45,6 +46,24 @@ def test_inner_groups_are_checked_within_their_outer_group():
     shown = suppress_small_groups(df, ["member_region", "in_network"])
     # A's 40 goes too: A's total of 43 minus 40 would reveal the group of 3.
     assert shown["claims"].tolist() == [30, 20]
+
+
+def test_a_group_with_few_members_is_hidden_with_a_partner():
+    """One member with 40 claims is hidden, and so is the next smallest group.
+
+    Dropping only that member would leave its total as the published total minus the rest.
+    """
+    df = pd.DataFrame(
+        {
+            "condition": ["Rare", "Common", "Usual"],
+            "claims": [40, 200, 300],
+            "members": [1, 150, 160],
+            "paid_total": [90000.0, 50000.0, 60000.0],
+        }
+    )
+    shown = _large_enough(df, "condition")
+    assert shown["condition"].tolist() == ["Usual"]
+    assert list(shown.columns) == list(df.columns)
 
 
 def _monthly(claims: list[int]) -> pd.DataFrame:
