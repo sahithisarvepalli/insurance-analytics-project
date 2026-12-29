@@ -37,8 +37,8 @@ You need Docker and VS Code with the Dev Containers extension.
    make serve-dashboard   # http://localhost:8000
    ```
 
-The sample is small, so the dashboard hides some groups to protect privacy. For the full 1,338-claim
-Kaggle dataset, set `KAGGLE_USERNAME` and `KAGGLE_KEY`, then run `make kaggle-load` and
+The sample is small, so the dashboard hides some groups to protect privacy. For the full 1,338-row
+Kaggle dataset (one row per person), set `KAGGLE_USERNAME` and `KAGGLE_KEY`, then run `make kaggle-load` and
 `make pipeline-local` again.
 
 `make help` lists every command. To run without the dev container, see [docs/setup.md](docs/setup.md).

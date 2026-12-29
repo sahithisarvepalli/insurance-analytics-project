@@ -74,9 +74,9 @@ Each step is its own program, so it can be run, tested and repeated alone.
 | --- | --- | --- | --- |
 | 1. Ingest | `kaggle_ingest.py`, `client_ingest.py` | CSV and a YAML column map | Tables in memory |
 | 2. Load | `load.py` | Those tables | PostgreSQL |
-| 3. Transform | `transform.py` | PostgreSQL | 5 CSV files |
+| 3. Transform | `transform.py` | PostgreSQL | 7 summary CSV files |
 | 4. Model | `model.py` | PostgreSQL | `model_metrics.csv` |
-| 5. Warehouse | `dw_load.py` | PostgreSQL and the 5 CSV files | `insurance_dw.duckdb`, `dw_quality.json` |
+| 5. Warehouse | `dw_load.py` | PostgreSQL and the summary CSV files | `insurance_dw.duckdb`, `dw_quality.json` |
 | 6. Report | `report.py`, `generate_html_report.py`, `build_pages.py` | The CSV files and check results | Excel, dashboard, website |
 
 ## 3. Follow one claim through the pipeline

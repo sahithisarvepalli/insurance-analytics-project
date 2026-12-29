@@ -6,7 +6,7 @@
 flowchart LR
     S["Source files<br/>Kaggle or client CSV"] -->|"YAML column map"| I["ingest"]
     I --> L["load.py<br/>PostgreSQL insurance schema"]
-    L --> T["transform.py<br/>5 KPI CSVs"]
+    L --> T["transform.py<br/>7 summary CSVs"]
     L --> M["model.py<br/>model_metrics.csv"]
     L --> W["dw_load.py<br/>DuckDB star schema + checks"]
     T --> W
