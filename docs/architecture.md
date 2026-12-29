@@ -37,7 +37,8 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 ## Tables
 
 **PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `member_condition`,
-`provider` and `claim`. Text member and provider IDs are replaced with integer keys on load;
+`provider` and `claim`. A claim must have a member, a provider and a paid amount, and a member's
+coverage cannot end before it starts, so a load that skips a check still cannot store them. Text member and provider IDs are replaced with integer keys on load;
 `person_id` and `provider.source_id` keep the source's IDs. `member_condition` has one row per member
 and chronic condition, and is filled only by a Kaggle dataset with `conditions` in its config.
 
@@ -94,6 +95,7 @@ the load with an error naming the client, the file and each column.
 | Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
 | Date range | `service_date` must fall between 1990-01-01 and one year after the run date |
 | No repeated claims | If the file has a `claim_id`, no two rows may share one |
+| Coverage dates | A member's `termination_date` cannot be before their `effective_date` |
 | Text width | A value longer than its column, such as a code over 8 characters or a region over 50, is refused, not cut |
 
 Members and providers are derived from the claims file when a client sends no separate files.

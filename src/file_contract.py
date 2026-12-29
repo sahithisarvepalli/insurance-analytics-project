@@ -131,6 +131,21 @@ def repeated_claims(df: pd.DataFrame) -> list[str]:
     ]
 
 
+def coverage_ends_before_it_starts(df: pd.DataFrame, date_format: str) -> list[str]:
+    """Return a message if a member's termination date is before their effective date."""
+    if not {"effective_date", "termination_date"} <= set(df.columns):
+        return []
+    start = pd.to_datetime(df["effective_date"], errors="coerce", format=date_format)
+    end = pd.to_datetime(df["termination_date"], errors="coerce", format=date_format)
+    backwards = end < start
+    if not backwards.any():
+        return []
+    return [
+        f"column 'termination_date' is before 'effective_date' on {int(backwards.sum())} row(s) "
+        f"({describe(df['termination_date'], backwards)})"
+    ]
+
+
 def check_contract(
     df: pd.DataFrame,
     role: str,
@@ -168,4 +183,6 @@ def check_contract(
                 )
     if role == "claims":
         problems += repeated_claims(df) + dates_out_of_range(df, date_format, run_date)
+    if role == "members":
+        problems += coverage_ends_before_it_starts(df, date_format)
     return problems

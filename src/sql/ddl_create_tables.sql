@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS insurance.member (
   region VARCHAR(50),
   smoker BOOLEAN,
   effective_date DATE,
-  termination_date DATE
+  termination_date DATE,
+  CHECK (termination_date >= effective_date)
 );
 
 CREATE TABLE IF NOT EXISTS insurance.member_condition (
@@ -28,14 +29,14 @@ CREATE TABLE IF NOT EXISTS insurance.provider (
 
 CREATE TABLE IF NOT EXISTS insurance.claim (
   claim_id BIGSERIAL PRIMARY KEY,
-  member_id BIGINT REFERENCES insurance.member(member_id),
-  provider_id BIGINT REFERENCES insurance.provider(provider_id),
+  member_id BIGINT NOT NULL REFERENCES insurance.member(member_id),
+  provider_id BIGINT NOT NULL REFERENCES insurance.provider(provider_id),
   service_date DATE,
   diagnosis_code VARCHAR(8),
   procedure_code VARCHAR(8),
   billed_amount NUMERIC(12,2),
   allowed_amount NUMERIC(12,2),
-  paid_amount NUMERIC(12,2),
+  paid_amount NUMERIC(12,2) NOT NULL,
   place_of_service VARCHAR(20)
 );
 
