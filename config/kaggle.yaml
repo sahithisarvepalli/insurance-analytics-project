@@ -97,6 +97,7 @@ datasets:
 
     column_map:
       claims:
+        ClaimID: claim_id # unique across the inpatient and outpatient files
         BeneID: member_id
         Provider: provider_id
         ClaimStartDt: service_date

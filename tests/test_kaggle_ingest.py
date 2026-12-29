@@ -596,3 +596,20 @@ def test_a_file_without_an_amount_stops_the_load(tmp_path):
     cfg_path = _write_config(tmp_path, col_map={})
     with pytest.raises(SourceFileError, match="'paid_amount' is missing"):
         load_kaggle_data(cfg_path)
+
+
+@pytest.mark.unit
+def test_a_claim_repeated_across_split_files_stops_the_load(tmp_path):
+    dest_dir = tmp_path / "kaggle"
+    dest_dir.mkdir()
+    for name in ("inpatient", "outpatient"):
+        pd.DataFrame({"ClaimID": ["CLM1"], "charges": [10.0]}).to_csv(
+            dest_dir / f"{name}.csv", index=False
+        )
+    cfg_path = _write_config(
+        tmp_path,
+        extra_files={"claims": {"Inpatient": "inpatient.csv", "Outpatient": "outpatient.csv"}},
+        col_map={"claims": {"ClaimID": "claim_id", "charges": "paid_amount"}},
+    )
+    with pytest.raises(SourceFileError, match="'claim_id' repeats an earlier claim on 1 row"):
+        load_kaggle_data(cfg_path)

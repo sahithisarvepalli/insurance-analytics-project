@@ -77,7 +77,7 @@ def load_dim_member(
 ) -> None:
     """Load dim_member from Postgres insurance.member, deriving age_band on the run date."""
     df = pd.read_sql(
-        "SELECT member_id, dob, gender, region FROM insurance.member",
+        "SELECT member_id, person_id, dob, gender, region FROM insurance.member",
         engine,
         parse_dates=["dob"],
     )
@@ -87,7 +87,8 @@ def load_dim_member(
     dw.execute("DELETE FROM dim_member")  # noqa: S608
     dw.register("_dim_member", df)
     dw.execute(
-        "INSERT INTO dim_member SELECT member_id, dob, gender, region, age_band FROM _dim_member"
+        "INSERT INTO dim_member (member_id, person_id, dob, gender, region, age_band) "
+        "SELECT member_id, person_id, dob, gender, region, age_band FROM _dim_member"
     )
     dw.unregister("_dim_member")
     logger.info("dim_member: loaded %d rows", len(df))
@@ -96,14 +97,14 @@ def load_dim_member(
 def load_dim_provider(dw: duckdb.DuckDBPyConnection, engine: Engine) -> None:
     """Load dim_provider from Postgres insurance.provider."""
     df = pd.read_sql(
-        "SELECT provider_id, specialty, in_network, region FROM insurance.provider",
+        "SELECT provider_id, source_id, specialty, in_network, region FROM insurance.provider",
         engine,
     )
     dw.execute("DELETE FROM dim_provider")  # noqa: S608
     dw.register("_dim_provider", df)
     dw.execute(
-        "INSERT INTO dim_provider "
-        "SELECT provider_id, specialty, in_network, region FROM _dim_provider"
+        "INSERT INTO dim_provider (provider_id, source_id, specialty, in_network, region) "
+        "SELECT provider_id, source_id, specialty, in_network, region FROM _dim_provider"
     )
     dw.unregister("_dim_provider")
     logger.info("dim_provider: loaded %d rows", len(df))
@@ -134,7 +135,7 @@ def load_fact_claims(dw: duckdb.DuckDBPyConnection, engine: Engine) -> None:
     """Load fact_claims from Postgres insurance.claim, mapping service_date to date_key."""
     df = pd.read_sql(
         """
-        SELECT claim_id, member_id, provider_id, service_date,
+        SELECT claim_id, source_claim_id, member_id, provider_id, service_date,
                billed_amount, allowed_amount, paid_amount,
                diagnosis_code, procedure_code, place_of_service
         FROM insurance.claim
@@ -146,8 +147,10 @@ def load_fact_claims(dw: duckdb.DuckDBPyConnection, engine: Engine) -> None:
     dw.execute("DELETE FROM fact_claims")  # noqa: S608
     dw.register("_fact_claims", df)
     dw.execute(
-        "INSERT INTO fact_claims "
-        "SELECT claim_id, member_id, provider_id, date_key, "
+        "INSERT INTO fact_claims (claim_id, source_claim_id, member_id, provider_id, date_key, "
+        "billed_amount, allowed_amount, paid_amount, diagnosis_code, procedure_code, "
+        "place_of_service) "
+        "SELECT claim_id, source_claim_id, member_id, provider_id, date_key, "
         "billed_amount, allowed_amount, paid_amount, "
         "diagnosis_code, procedure_code, place_of_service "
         "FROM _fact_claims"
@@ -371,6 +374,7 @@ def run_dw_load(
             _write_qa_report(
                 {**exc.results, "status": "failed", "failures": exc.failures},
                 report_dir=report_dir,
+                run_date=as_of,
             )
             logger.exception("DW quality checks failed; previous load kept")
             raise
@@ -379,7 +383,7 @@ def run_dw_load(
             logger.exception("DW load failed; rolled back, previous load kept")
             raise
         dw.execute("COMMIT")
-        _write_qa_report(results, report_dir=report_dir)
+        _write_qa_report(results, report_dir=report_dir, run_date=as_of)
         logger.info("DW load complete → %s", path)
         logger.info("DW quality checks: %s", results)
     finally:
@@ -397,11 +401,20 @@ def _load_all(
     load_summaries(dw, output_dir=output_dir)
 
 
-def _write_qa_report(results: dict, report_dir: str = _DEFAULT_REPORT_DIR) -> None:
-    """Persist quality-check results as a timestamped JSON file in *report_dir*."""
+def _write_qa_report(
+    results: dict,
+    report_dir: str = _DEFAULT_REPORT_DIR,
+    run_date: pd.Timestamp | None = None,
+) -> None:
+    """Persist quality-check results as a timestamped JSON file in *report_dir*.
+
+    The run date is saved beside the checks, so a rerun for a past day can be told
+    apart from the nightly run that wrote the same file.
+    """
     os.makedirs(report_dir, exist_ok=True)
     payload = {
         "generated_at": datetime.now(tz=UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "run_date": run_date.date().isoformat() if run_date is not None else None,
         "checks": results,
     }
     dest = os.path.join(report_dir, "dw_quality.json")

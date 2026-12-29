@@ -26,6 +26,7 @@ _WIDTHS = {
     "specialty": 80,
     "person_id": 50,
     "source_id": 50,
+    "source_claim_id": 50,
     "condition": 50,
 }
 
@@ -193,9 +194,11 @@ def _insert_dataframes(
         _, conditions_df = _map_to_surrogate(members_df, "member_id", conditions_df)
         members_df, claims_df = _map_to_surrogate(members_df, "member_id", claims_df)
 
-        # claim_id is BIGSERIAL and not referenced by any FK; drop string values
-        # so Postgres auto-generates valid integer PKs.
-        claims_df = claims_df.drop(columns=["claim_id"], errors="ignore")
+        # claim_id is the warehouse key and Postgres numbers it. The source's own claim ID
+        # is kept as source_claim_id, so a published figure can be traced to its file line.
+        if "claim_id" in claims_df.columns:
+            source_claim_id = claims_df["claim_id"].astype("string").str.strip()
+            claims_df = claims_df.drop(columns=["claim_id"]).assign(source_claim_id=source_claim_id)
 
         frames = {
             "claims": claims_df,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
+import pandas as pd
 import pytest
 
 from src.dw_load import QualityCheckError, _cents, _evaluate_quality_results, _write_qa_report
@@ -39,3 +40,11 @@ def test_totals_compare_in_whole_cents():
     assert _cents(0.1 + 0.2) == _cents(Decimal("0.30")) == 30
     assert _cents(Decimal("1234567.89")) == 123456789
     assert _cents(None) == 0
+
+
+def test_report_records_the_run_date(tmp_path):
+    _write_qa_report(
+        {"status": "ok"}, report_dir=str(tmp_path), run_date=pd.Timestamp("2009-12-31")
+    )
+    payload = json.loads((tmp_path / "dw_quality.json").read_text(encoding="utf-8"))
+    assert payload["run_date"] == "2009-12-31"

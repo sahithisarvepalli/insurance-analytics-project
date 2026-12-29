@@ -97,4 +97,12 @@ def test_client_file_reaches_every_stage(
     assert read_amount_name(out) == amount
     with duckdb.connect(str(tmp_path / "dw.duckdb"), read_only=True) as dw:
         fact = dw.execute("SELECT COUNT(*), SUM(paid_amount) FROM fact_claims").fetchone()
+        # Every claim keeps the ID it had in the client's file.
+        traced = dw.execute(
+            "SELECT COUNT(DISTINCT f.source_claim_id), MIN(f.source_claim_id),"
+            " COUNT(m.person_id), COUNT(p.source_id)"
+            " FROM fact_claims f JOIN dim_member m USING (member_id)"
+            " JOIN dim_provider p USING (provider_id)"
+        ).fetchone()
     assert fact == (20, paid_total)
+    assert traced == (20, f"{client[-1].upper()}001", 20, 20)

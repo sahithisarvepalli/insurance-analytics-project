@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS insurance.provider (
 
 CREATE TABLE IF NOT EXISTS insurance.claim (
   claim_id BIGSERIAL PRIMARY KEY,
+  source_claim_id VARCHAR(50),
   member_id BIGINT NOT NULL REFERENCES insurance.member(member_id),
   provider_id BIGINT NOT NULL REFERENCES insurance.provider(provider_id),
   service_date DATE,

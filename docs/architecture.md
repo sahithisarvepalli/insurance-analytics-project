@@ -38,18 +38,19 @@ command-line paths inside the repo), `privacy.py` ([small cell suppression](smal
 
 **PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `member_condition`,
 `provider` and `claim`. A claim must have a member, a provider and a paid amount, and a member's
-coverage cannot end before it starts, so a load that skips a check still cannot store them. Text member and provider IDs are replaced with integer keys on load;
-`person_id` and `provider.source_id` keep the source's IDs. `member_condition` has one row per member
+coverage cannot end before it starts, so a load that skips a check still cannot store them. Text
+member and provider IDs are replaced with integer keys on load; `person_id`, `provider.source_id`
+and `claim.source_claim_id` keep the source's IDs, so a figure can be traced to its file line. `member_condition` has one row per member
 and chronic condition, and is filled only by a Kaggle dataset with `conditions` in its config.
 
 **DuckDB** ([DDL](../src/sql/ddl_dw.sql)):
 
 | Table | Source |
 | ----- | ------ |
-| `dim_member` | `insurance.member`, plus `age_band` |
+| `dim_member` | `insurance.member` with `person_id`, plus `age_band` |
 | `dim_provider` | `insurance.provider` |
 | `dim_date` | Generated: 1990-01-01 to one year after the run date |
-| `fact_claims` | `insurance.claim` |
+| `fact_claims` | `insurance.claim` with `source_claim_id`; amounts are `DECIMAL(12,2)` |
 | `summary_kpis`, `summary_monthly`, `summary_paid_to_billed`, `summary_network`, `summary_provider`, `summary_condition` | The matching transform CSVs |
 
 `run_quality_checks` in `dw_load.py` fails the load if:
@@ -129,8 +130,9 @@ These load without an error:
   is its own member and all claims share provider 1. The provider report is left out for them.
 - **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
   with the source CSV.
-- **Repeated claims are caught only by `claim_id`.** A client file without that column, or a Kaggle file,
-  can still hold the same claim twice.
+- **Repeated claims are caught only by `claim_id`.** A client file without that column, or the
+  insurance charges and healthcare admissions Kaggle files, which have none, can still hold the same
+  claim twice.
 - **No history.** Each run is a full refresh, so `dim_member` holds only the latest values.
 - **Age is days // 365.** Ignoring leap days makes a member a year older a few days early.
 

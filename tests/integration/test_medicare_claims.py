@@ -36,8 +36,9 @@ def _member(bene: str, state: int, has: tuple[str, ...] = (), renal: str = "0") 
     }
 
 
-def _claim(bene: str, provider: str, code: str | None, amount: int) -> dict:
+def _claim(claim: str, bene: str, provider: str, code: str | None, amount: int) -> dict:
     return {
+        "ClaimID": claim,
         "BeneID": bene,
         "Provider": provider,
         "ClaimStartDt": "2009-03-01",
@@ -56,11 +57,11 @@ def _write_source(folder: Path) -> None:
     ]
     files = {
         "Train_Beneficiarydata": members,
-        "Train_Inpatientdata": [_claim("B1", "P1", "0389", 7000)],
+        "Train_Inpatientdata": [_claim("CLM1", "B1", "P1", "0389", 7000)],
         "Train_Outpatientdata": [
-            _claim("B1", "P2", "4019", 100),
-            _claim("B2", "P1", None, 60),
-            _claim("B3", "P2", "V5883", 40),
+            _claim("CLM2", "B1", "P2", "4019", 100),
+            _claim("CLM3", "B2", "P1", None, 60),
+            _claim("CLM4", "B3", "P2", "V5883", 40),
         ],
     }
     for name, rows in files.items():
@@ -80,13 +81,14 @@ def test_medicare_claims_reach_every_stage(empty_database, tmp_path, monkeypatch
     with get_engine().connect() as con:
         inpatient = con.execute(
             text(
-                "SELECT m.person_id, m.gender, m.region, c.diagnosis_code, c.procedure_code,"
+                "SELECT c.source_claim_id, m.person_id, m.gender, m.region, c.diagnosis_code,"
+                " c.procedure_code,"
                 " c.paid_amount::float FROM insurance.claim c JOIN insurance.member m"
                 " USING (member_id) WHERE place_of_service = 'Inpatient'"
             )
         ).all()
     # The diagnosis keeps its leading zero. The procedure code is ambiguous, so it is not loaded.
-    assert [tuple(r) for r in inpatient] == [("B1", "Female", "CA", "0389", None, 7000.0)]
+    assert [tuple(r) for r in inpatient] == [("CLM1", "B1", "Female", "CA", "0389", None, 7000.0)]
     assert read_amount_name(out) == "reimbursed amount"
     assert set(pd.read_csv(f"{out}/kpis.csv")["age_band"]) == {"60+"}
 

@@ -28,7 +28,7 @@ import pathlib
 import pandas as pd
 import yaml
 
-from .file_contract import SourceFileError, blank, check_contract, describe
+from .file_contract import SourceFileError, blank, check_contract, describe, repeated_claims
 from .run_date import resolve_run_date
 from .source_data import amount_name
 
@@ -290,10 +290,16 @@ def _load_role_files(
             df["place_of_service"] = place
         parts.setdefault(role, []).append(df)
         logger.info("Loaded %d rows for role '%s' from %s", len(df), role, path)
-    return {
+    result = {
         role: frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
         for role, frames in parts.items()
     }
+    # Each file was checked alone; a claim repeated across split files is caught here.
+    if len(parts.get("claims", ())) > 1:
+        repeated = repeated_claims(result["claims"])
+        if repeated:
+            raise SourceFileError("Kaggle source", dest_dir, repeated)
+    return result
 
 
 def _missing_mapped_columns(df: pd.DataFrame, col_map: dict) -> list[str]:
