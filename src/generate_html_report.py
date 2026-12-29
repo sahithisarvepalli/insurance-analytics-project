@@ -766,6 +766,23 @@ def _condition_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     return _fig_card(fig) + overlap + _hidden_note(df, shown)
 
 
+# Below this AUC the ranking is too close to guessing to act on.
+_USEFUL_AUC = 0.6
+
+
+def _no_signal_note(df: pd.DataFrame) -> str:
+    """Return a warning when the model ranks members little better than guessing."""
+    auc = pd.to_numeric(df.loc[df["measure"] == "AUC", "result"], errors="coerce")
+    if auc.empty or auc.isna().all() or auc.iloc[0] >= _USEFUL_AUC:
+        return ""
+    return (
+        '<p style="margin-bottom:16px;padding:10px 14px;background:#FFF4E5;border-radius:6px;">'
+        f"With an AUC of {auc.iloc[0]:.2f}, this model is little better than guessing on this "
+        "data, so do not use it to pick members. The figures show what the data can and cannot "
+        "predict.</p>"
+    )
+
+
 def _model_content(df: pd.DataFrame | None) -> str:
     """Return HTML content for the Model Metrics tab."""
     if df is None or df.empty:
@@ -786,6 +803,7 @@ def _model_content(df: pd.DataFrame | None) -> str:
       </h3>
       <p style="margin-bottom:16px;">A logistic regression predicts which members are in the top 10%
       by total amount. It is tested on members it was not trained on.</p>
+      {_no_signal_note(df)}
       <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
         {rows_html}
       </table>

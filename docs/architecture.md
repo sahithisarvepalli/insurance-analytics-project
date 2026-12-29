@@ -83,6 +83,9 @@ Accuracy is not reported, because calling nobody high-cost is already 90% accura
 | High-cost members found | Share of high-cost members the model flags | The share of members flagged |
 | Correct flags | Share of flagged members who are high-cost | 10% |
 
+With an AUC under 0.6 the dashboard says the model is little better than guessing on that data,
+so the figures are not read as a model to act on.
+
 ## Client file rules
 
 `client_ingest.py` checks each client CSV after renaming its columns. A file that breaks a rule stops
