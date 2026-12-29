@@ -277,15 +277,7 @@ def _load_role_files(
                 f"Expected file '{filename}' not found at '{path}'. "
                 "Check the 'files' section in config/kaggle.yaml."
             )
-        col_map = col_maps.get(role, {})
-        # Codes are text: read as a number, diagnosis "0389" would lose its first digit.
-        codes = {source: str for source, target in col_map.items() if target in _CODE_COLUMNS}
-        # Only blank cells are missing, so a stray "N/A" in an amount is caught, not read as empty.
-        raw = pd.read_csv(path, dtype=codes, keep_default_na=False, na_values=[""])
-        df = raw.rename(columns=col_map)
-        problems = _missing_mapped_columns(raw, col_map) + _check_source(df, role, run_date)
-        if problems:
-            raise SourceFileError("Kaggle source", path, problems)
+        df = _read_source(path, role, col_maps.get(role, {}), run_date)
         if place is not None:
             df["place_of_service"] = place
         parts.setdefault(role, []).append(df)
@@ -300,6 +292,21 @@ def _load_role_files(
         if repeated:
             raise SourceFileError("Kaggle source", dest_dir, repeated)
     return result
+
+
+def _read_source(
+    path: str, role: str, col_map: dict, run_date: pd.Timestamp | str | None
+) -> pd.DataFrame:
+    """Read one file, rename its columns and raise ``SourceFileError`` if it breaks the contract."""
+    # Codes are text: read as a number, diagnosis "0389" would lose its first digit.
+    codes = {source: str for source, target in col_map.items() if target in _CODE_COLUMNS}
+    # Only blank cells are missing, so a stray "N/A" in an amount is caught, not read as empty.
+    raw = pd.read_csv(path, dtype=codes, keep_default_na=False, na_values=[""])
+    df = raw.rename(columns=col_map)
+    problems = _missing_mapped_columns(raw, col_map) + _check_source(df, role, run_date)
+    if problems:
+        raise SourceFileError("Kaggle source", path, problems)
+    return df
 
 
 def _missing_mapped_columns(df: pd.DataFrame, col_map: dict) -> list[str]:
