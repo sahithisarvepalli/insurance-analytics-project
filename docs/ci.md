@@ -13,7 +13,7 @@ lint ──┬── client-analytics ── coverage ── sonarcloud
 | `lint` | `gitleaks` over the whole git history, `make lock-check`, then `ruff`, `pylint`, `mypy`, `bandit`, `radon` |
 | `client-analytics` | Loads each client's sample file from `tests/fixtures/clients/` through its YAML column map, then runs every stage, including the warehouse checks. Does not deploy the site |
 | `airflow-smoke` | Starts Airflow and runs the [smoke test](orchestration.md#smoke-test-does-the-setup-work) |
-| `coverage` | Runs `pytest` against PostgreSQL. Fails below 92% coverage |
+| `coverage` | Runs `pytest` against PostgreSQL. Fails below 95% coverage |
 | `sonarcloud` | Sends coverage, pylint and bandit results to SonarCloud, which posts its quality gate as a separate check. Skipped for Dependabot, which gets no secrets |
 
 The `main` ruleset requires `lint`, `coverage` and `airflow-smoke` to pass before a merge.

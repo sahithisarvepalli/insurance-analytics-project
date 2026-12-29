@@ -241,7 +241,7 @@ Each pull request starts these jobs:
 | `lint` | Searches for saved passwords, checks style and types, looks for risky code |
 | `client-analytics` | Runs the whole pipeline on a small made-up file for each client |
 | `airflow-smoke` | Starts Airflow and runs one step |
-| `coverage` | Runs the tests against a real PostgreSQL. At least 92% of the code must be exercised |
+| `coverage` | Runs the tests against a real PostgreSQL. At least 95% of the code must be exercised |
 | `sonarcloud` | Sends the results to a code quality service |
 
 Coverage alone proves little: code can run without its answer being checked. So the tests also compare the

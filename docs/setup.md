@@ -73,7 +73,7 @@ Loading turns ages into birth dates, so set the same `RUN_DATE` on `make kaggle-
 ## Tests
 
 ```bash
-make test                         # all tests; fails below 92% coverage
+make test                         # all tests; fails below 95% coverage
 pytest tests/integration -v       # warehouse tests only
 ```
 

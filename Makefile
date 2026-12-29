@@ -61,7 +61,7 @@ clean:
 test:
 	@echo "🧪 Running tests..."
 	mkdir -p build/reports
-	pytest tests/ -v --cov=src --cov-report=html:build/reports/htmlcov --cov-report=term-missing --cov-report=xml:build/reports/coverage.xml --junitxml=build/reports/junit-report.xml --cov-fail-under=92
+	pytest tests/ -v --cov=src --cov-report=html:build/reports/htmlcov --cov-report=term-missing --cov-report=xml:build/reports/coverage.xml --junitxml=build/reports/junit-report.xml --cov-fail-under=95
 	@echo "✅ Tests passed"
 
 lint:

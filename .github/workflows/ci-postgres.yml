@@ -148,7 +148,7 @@ jobs:
       - name: Initialise and seed test database
         run: python .github/scripts/seed_test_db.py
 
-      # Coverage floor: 92% (main was at 93% when the floor was set). Raise it
+      # Coverage floor: 95% (the PR that set it was at 96%). Raise it
       # when coverage goes up; never lower it to get a PR through.
       - name: Run tests with coverage
         run: |
@@ -157,7 +157,7 @@ jobs:
             --junitxml=build/reports/junit-report.xml \
             --cov=src \
             --cov-report=xml:build/reports/coverage.xml \
-            --cov-fail-under=92
+            --cov-fail-under=95
 
       - name: Archive test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
