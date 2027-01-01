@@ -23,6 +23,7 @@ def _member_frame(n: int = 600) -> pd.DataFrame:
             "member_region": ["North", "South", "East", "West"] * (n // 4),
             "in_network": [True, False] * (n // 2),
             "smoker": [True, False, False, None] * (n // 4),
+            "conditions": None,
             "paid_total": [float(i) for i in range(n)],
         }
     )
@@ -39,6 +40,23 @@ def test_build_features_flags_top_ten_percent():
     assert list(X.columns) == _FEATURES
     assert y.sum() == 4  # paid_total 36..39 are above the 90th percentile
     assert (X["age"] >= 0).all()
+
+
+def test_each_condition_is_a_feature():
+    """A member with none counts as 0 for every condition, not as unknown."""
+    members = _member_frame(4)
+    members["conditions"] = [["Diabetes", "Cancer"], None, ["Diabetes"], None]
+    X, _ = _build_features(members)
+    assert X.filter(like="condition: ").to_dict("list") == {
+        "condition: Cancer": [1, 0, 0, 0],
+        "condition: Diabetes": [1, 0, 1, 0],
+    }
+
+
+def test_conditions_that_drive_cost_make_the_model_useful(tmp_path):
+    members = _member_frame()
+    members["conditions"] = [["Kidney disease"] if i >= 540 else None for i in range(600)]
+    assert _run(members, tmp_path).loc["AUC", "result"] == "1.00"
 
 
 def test_pipeline_has_no_cache():

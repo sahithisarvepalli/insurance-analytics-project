@@ -17,12 +17,15 @@ from .run_date import add_run_date_argument, age_on, resolve_run_date
 from .utils import get_engine, logger
 
 _CATEGORIES = ("member_region", "in_network", "smoker")
+_CONDITION_PREFIX = "condition: "
 
 # One row per member, in a fixed order so that a rerun holds back the same members.
-# In network means every claim was.
+# In network means every claim was. Conditions are NULL for a member with none.
 _FEATURE_QUERY = """
     SELECT c.member_id, m.dob, m.region AS member_region, m.smoker,
            BOOL_AND(p.in_network) AS in_network,
+           (SELECT ARRAY_AGG(mc.condition) FROM insurance.member_condition mc
+            WHERE mc.member_id = c.member_id) AS conditions,
            SUM(c.paid_amount) AS paid_total
     FROM insurance.claim c
     JOIN insurance.member m ON c.member_id = m.member_id
@@ -40,6 +43,12 @@ _MIN_CATEGORY = 100
 _USEFUL_AUC = 0.6
 
 
+def _condition_flags(conditions: pd.Series) -> pd.DataFrame:
+    """Return one 1/0 column per chronic condition, or no columns if the source has none."""
+    flags = pd.get_dummies(conditions.explode(), dtype=int).groupby(level=0).max()
+    return flags.add_prefix(_CONDITION_PREFIX)
+
+
 def _build_features(
     df: pd.DataFrame, run_date: pd.Timestamp | str | None = None
 ) -> tuple[pd.DataFrame, pd.Series]:
@@ -52,7 +61,9 @@ def _build_features(
     thresh = np.quantile(df["paid_total"], 0.9)
     df["high_cost"] = (df["paid_total"] > thresh).astype(int)
 
-    features = [c for c in ("age", *_CATEGORIES) if df[c].notna().any()]
+    flags = _condition_flags(df["conditions"])
+    df = df.join(flags)
+    features = [c for c in ("age", *_CATEGORIES) if df[c].notna().any()] + list(flags.columns)
     if "age" in features and df["age"].isna().any():
         logger.warning("Model leaves out %d member(s) with no age", df["age"].isna().sum())
         df = df[df["age"].notna()]
@@ -60,7 +71,10 @@ def _build_features(
 
 
 def _build_pipeline(features: list[str]) -> Pipeline:
-    """Scale age, one-hot encode the categories, then fit a balanced logistic regression."""
+    """Scale age, one-hot encode the categories, then fit a balanced logistic regression.
+
+    Condition flags are 1 or 0 already, so they pass through.
+    """
     # Scale numeric features; encode categoricals; use class_weight for 90th-pctile imbalance
     pre = ColumnTransformer(
         [
@@ -69,6 +83,11 @@ def _build_pipeline(features: list[str]) -> Pipeline:
                 "cat",
                 OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=_MIN_CATEGORY),
                 [c for c in features if c in _CATEGORIES],
+            ),
+            (
+                "flag",
+                "passthrough",
+                [c for c in features if c.startswith(_CONDITION_PREFIX)],
             ),
         ]
     )

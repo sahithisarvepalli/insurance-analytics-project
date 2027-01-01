@@ -12,6 +12,7 @@ from sqlalchemy import text
 from src.dw_load import run_dw_load
 from src.generate_html_report import generate_dashboard
 from src.load import load_from_kaggle
+from src.model import _FEATURE_QUERY
 from src.source_data import read_amount_name
 from src.transform import run_transform
 from src.utils import get_engine
@@ -107,6 +108,14 @@ def test_medicare_claims_reach_every_stage(empty_database, tmp_path, monkeypatch
         "End-stage renal disease": 60.0,
         "none": 40.0,
     }
+    # One row per member: two conditions must not double the paid total.
+    members = pd.read_sql(_FEATURE_QUERY, get_engine())
+    assert members["paid_total"].tolist() == [7100.0, 60.0, 40.0]
+    assert [sorted(c or []) for c in members["conditions"]] == [
+        ["Cancer", "Diabetes"],
+        ["Diabetes", "End-stage renal disease"],
+        [],
+    ]
     with duckdb.connect("dw.duckdb", read_only=True) as dw:
         assert dw.execute("SELECT COUNT(*) FROM summary_condition").fetchone() == (4,)
         assert dw.execute("SELECT SUM(paid_total) FROM summary_provider").fetchone() == (7200.0,)
