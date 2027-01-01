@@ -1,0 +1,45 @@
+# Release notes and version bumps, read by git-cliff in .github/workflows/release.yml.
+# One line per merged pull request: its title decides the section and the next version.
+
+[changelog]
+body = """
+{% set repo = "https://github.com/sahithisarvepalli/insurance-analytics-project" -%}
+{% for group, commits in commits | group_by(attribute="group") -%}
+## {{ group | striptags | trim }}
+
+{% for commit in commits -%}
+- {{ commit.message | split(pat="\n") | first | upper_first }}
+{% endfor %}
+{% endfor -%}
+{% if previous.version -%}
+**Full changelog**: {{ repo }}/compare/{{ previous.version }}...{{ version }}
+{% endif -%}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+sort_commits = "oldest"
+# A merge commit holds the pull request title in its body. Make it read like a squash merge.
+commit_preprocessors = [
+  { pattern = '(?s)^Merge pull request (#\d+) from \S+\s+([^\n]+).*', replace = "$2 ($1)" },
+]
+# The first match wins. The numbers set the section order and are not printed.
+commit_parsers = [
+  { message = '^[a-z]+(\([^)]*\))?!: .*\(#\d+\)$', group = "<!-- 0 -->Breaking Changes" },
+  { message = '^feat.*\(#\d+\)$', group = "<!-- 1 -->Features" },
+  { message = '^fix.*\(#\d+\)$', group = "<!-- 2 -->Bug Fixes" },
+  { message = '^perf.*\(#\d+\)$', group = "<!-- 3 -->Performance" },
+  { message = '^refactor.*\(#\d+\)$', group = "<!-- 4 -->Refactoring" },
+  { message = '^docs.*\(#\d+\)$', group = "<!-- 5 -->Documentation" },
+  { message = '^(build|chore|ci|style|test).*\(#\d+\)$', group = "<!-- 6 -->Maintenance" },
+  { message = '\(#\d+\)$', group = "<!-- 7 -->Other Changes" },
+  { message = '.*', skip = true }, # commits inside a pull request
+]
+
+[bump]
+# feat: minor, anything else: patch, "!": major. Before v1.0.0, "!" is a minor bump.
+features_always_bump_minor = true
+breaking_always_bump_major = false

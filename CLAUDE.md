@@ -53,6 +53,7 @@ Tests need PostgreSQL with the sample claims loaded. `make check` runs lint, typ
 - Branch from `main`: `feat/`, `fix/`, `refactor/` or `docs/` plus a short topic. No `claude/` prefix and
   no session IDs.
 - Commit subjects follow Conventional Commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`.
+- PR titles follow the same rule. They become the release notes and set the version (`docs/ci.md`).
 - PR descriptions are short **Before** and **After** bullets.
 - No AI attribution, generated-by footers or chat links in commits or PRs.
 - Never push to `main` or merge a PR. The owner reviews and merges.

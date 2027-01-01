@@ -1,26 +1,58 @@
-name: Manual Release
+name: Release
 
+# Drafts the next release. Nothing is public, and no tag exists, until someone publishes the draft.
 on:
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Part of the version to raise. "auto" reads it from the pull request titles
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+
 jobs:
-  release:
+  draft:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      contents: write # create the tag and the release
+      actions: read # read the last CI result
+      contents: write # create the draft
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUMP: ${{ inputs.bump }}
+      GIT_CLIFF: git-cliff==2.14.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # the version and notes need every commit and tag
 
-      - name: Release the next patch version
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check that main can be released
         run: |
-          last=$(git tag --list 'v*' --sort=-v:refname | sed -n 1p)
-          IFS=. read -r major minor patch <<< "${last#v}"
-          next="v${major:-0}.${minor:-0}.$((${patch:-0} + 1))"
-          gh release create "$next" --target "$GITHUB_SHA" --generate-notes
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Run this on main"
+          ci=$(gh run list --workflow ci-postgres.yml --branch main --event push --limit 1 \
+            --json status,conclusion --jq '.[0] | .status + " " + .conclusion')
+          [[ "$ci" == "completed success" ]] || fail "The last CI run on main is not green: $ci"
+          draft=$(gh release list --json tagName,isDraft --jq '[.[] | select(.isDraft).tagName] | join(", ")')
+          [[ -z "$draft" ]] || fail "Publish or delete the open draft first: $draft"
+
+      - name: Work out the version
+        run: |
+          version=$(pipx run "$GIT_CLIFF" --bumped-version --bump "$BUMP")
+          if git rev-parse -q --verify "refs/tags/$version"; then
+            echo "::error::Nothing to release: no pull request merged since $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Draft the release
+        run: |
+          pipx run "$GIT_CLIFF" --unreleased --tag "$VERSION" --output notes.md
+          url=$(gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md)
+          { echo "**[Review and publish the draft]($url)**"; echo; cat notes.md; } >> "$GITHUB_STEP_SUMMARY"
