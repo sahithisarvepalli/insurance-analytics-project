@@ -53,7 +53,7 @@ def test_age_band_edges():
         *["19-30"] * 2,
         *["31-45"] * 2,
         *["46-60"] * 2,
-        *["60+"] * 2,
+        *["61+"] * 2,
     ]
     assert age_band(ages).isna().tolist() == [False] * 10 + [True]
 
@@ -64,11 +64,18 @@ def test_age_is_worked_out_on_the_run_date():
     assert age_on(dob, pd.Timestamp("2026-06-15")).iloc[0] == 30
 
 
-def test_days_over_365_ages_people_a_few_days_early():
-    # Known gap, kept as is in this change: whole days // 365 ignores leap days,
-    # so someone born 1996-12-09 counts as 30 a day before their 30th birthday.
-    dob = pd.Series(pd.to_datetime(["1996-12-09"]))
-    assert age_on(dob, pd.Timestamp("2026-12-08")).iloc[0] == 30
+def test_age_changes_on_the_birthday_not_before():
+    # Whole days // 365 made this member 30 a day early: 7 leap days since 1996.
+    dob = pd.Series(pd.to_datetime(["1996-12-09", "1996-12-09", None]))
+    assert age_on(dob, pd.Timestamp("2026-12-08")).iloc[0] == 29
+    assert age_on(dob, pd.Timestamp("2026-12-09")).iloc[1] == 30
+    assert pd.isna(age_on(dob, pd.Timestamp("2026-12-09")).iloc[2])
+
+
+def test_a_leap_day_birthday_counts_from_1_march():
+    dob = pd.Series(pd.to_datetime(["2000-02-29"]))
+    assert age_on(dob, pd.Timestamp("2026-02-28")).iloc[0] == 25
+    assert age_on(dob, pd.Timestamp("2026-03-01")).iloc[0] == 26
 
 
 def test_model_features_ignore_the_clock():

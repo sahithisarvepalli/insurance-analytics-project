@@ -142,6 +142,5 @@ These load without an error:
   insurance charges and healthcare admissions Kaggle files, which have none, can still hold the same
   claim twice.
 - **No history.** Each run is a full refresh, so `dim_member` holds only the latest values.
-- **Age is days // 365.** Ignoring leap days makes a member a year older a few days early.
 
 Planned fixes: [vision.md](vision.md#roadmap).

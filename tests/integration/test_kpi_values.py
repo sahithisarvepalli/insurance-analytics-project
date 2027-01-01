@@ -40,7 +40,7 @@ _EXPECTED = {
     "kpis": """age_band,member_region,in_network,claims,paid_total,paid_avg
 19-30,East,False,1,500,500
 19-30,East,True,3,330,110
-60+,West,False,2,1400,700
+61+,West,False,2,1400,700
 ,Unknown,True,1,50,50
 """,
     "monthly": """month,member_region,in_network,claims,paid_total

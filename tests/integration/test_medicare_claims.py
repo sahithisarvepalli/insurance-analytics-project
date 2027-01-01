@@ -91,7 +91,7 @@ def test_medicare_claims_reach_every_stage(empty_database, tmp_path, monkeypatch
     # The diagnosis keeps its leading zero. The procedure code is ambiguous, so it is not loaded.
     assert [tuple(r) for r in inpatient] == [("CLM1", "B1", "Female", "CA", "0389", None, 7000.0)]
     assert read_amount_name(out) == "reimbursed amount"
-    assert set(pd.read_csv(f"{out}/kpis.csv")["age_band"]) == {"60+"}
+    assert set(pd.read_csv(f"{out}/kpis.csv")["age_band"]) == {"61+"}
 
     providers = pd.read_csv(f"{out}/provider_summary.csv").set_index("source_id")
     assert providers[["claims", "members", "paid_total"]].to_dict("index") == {

@@ -62,8 +62,14 @@ def last_date(run_date: pd.Timestamp) -> pd.Timestamp:
 
 
 def age_on(dob: pd.Series, run_date: pd.Timestamp) -> pd.Series:
-    """Age in whole years on *run_date* (same formula the pipeline has always used)."""
-    return (run_date - dob).dt.days // 365
+    """Age in whole years on *run_date*: birthdays passed, as sas-analytics-project counts it.
+
+    Whole days // 365 ignored leap days and made people a year older up to age/4 days early.
+    """
+    not_yet = (dob.dt.month > run_date.month) | (
+        (dob.dt.month == run_date.month) & (dob.dt.day > run_date.day)
+    )
+    return run_date.year - dob.dt.year - not_yet.astype(int)
 
 
 def age_band(age: pd.Series) -> pd.Series:
@@ -71,7 +77,7 @@ def age_band(age: pd.Series) -> pd.Series:
     return pd.cut(
         age,
         bins=[0, 18, 30, 45, 60, 200],
-        labels=["0-18", "19-30", "31-45", "46-60", "60+"],
+        labels=["0-18", "19-30", "31-45", "46-60", "61+"],
         include_lowest=True,
     )
 
