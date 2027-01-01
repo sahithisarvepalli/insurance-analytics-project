@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from src.model import _build_features, _build_pipeline, run_model
+from src.model import _build_features, _build_pipeline, _split_members, run_model
 
 _FEATURES = ["age", "member_region", "in_network", "smoker"]
 
@@ -40,6 +40,17 @@ def test_build_features_flags_top_ten_percent():
     assert list(X.columns) == _FEATURES
     assert y.sum() == 4  # paid_total 36..39 are above the 90th percentile
     assert (X["age"] >= 0).all()
+
+
+def test_test_members_do_not_move_the_high_cost_cut_off():
+    members = _member_frame()
+    X, y = _build_features(members)
+    paid = members.loc[X.index, "paid_total"]
+    x_train, x_test, y_train, y_test = _split_members(X, y, paid)
+    cut_off = paid.loc[x_train.index].quantile(0.9)
+    assert (y_train == (paid.loc[x_train.index] > cut_off)).all()
+    assert (y_test == (paid.loc[x_test.index] > cut_off)).all()
+    assert len(x_test) == 120
 
 
 def test_each_condition_is_a_feature():

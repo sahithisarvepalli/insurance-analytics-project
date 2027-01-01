@@ -72,6 +72,7 @@ conditions counts in both.
 status, smoking and chronic conditions. A feature the source lacks is not used.
 
 - 20% of members are held back, with a fixed seed, and every score comes from them.
+- The top-10% cut-off is worked out on training members only, so test members do not set their own labels.
 - Only 10% of members are high-cost, so both classes weigh the same in training.
 - A region with fewer than 100 training members joins the other small ones.
 - Each chronic condition is its own yes/no feature. A member with none listed counts as not having it.
