@@ -66,6 +66,16 @@ def test_useless_model_does_not_look_good(tmp_path):
     assert int(metrics.loc["Correct flags", "result"].rstrip("%")) < 25
 
 
+@pytest.mark.parametrize(("auc", "verdict"), [(0.55, True), (0.6, False)])
+def test_a_model_close_to_guessing_says_so(auc, verdict, tmp_path):
+    """Every report shows this row, so nobody reads the scores as a model to act on."""
+    with patch("src.model.roc_auc_score", return_value=auc):
+        metrics = _run(_member_frame(), tmp_path)
+    assert ("Verdict" in metrics.index) is verdict
+    if verdict:
+        assert metrics.loc["Verdict", "result"] == "Close to guessing"
+
+
 def test_model_that_flags_nobody_scores_zero(tmp_path):
     with patch("sklearn.pipeline.Pipeline.predict", return_value=[0] * 120):
         metrics = _run(_member_frame(), tmp_path)

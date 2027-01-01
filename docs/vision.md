@@ -34,12 +34,12 @@ Only the **Today** column is built.
 
 | Area | Today | Next | Target |
 | ---- | ----- | ---- | ------ |
-| Layout changes | Client files checked before load; Kaggle files not | Check Kaggle files too | Contracts in the [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/home) format |
+| Layout changes | Client and Kaggle files checked before load | A check report per load | Contracts in the [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/home) format |
 | Load | Full refresh in one transaction | Upsert plus a `load_audit` table | Only new or changed rows |
 | Reconciliation | Counts and paid totals must match from PostgreSQL onwards | Compare with the source file too | A gate at every stage |
 | Member history | Overwritten | [Type 2](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/) `dim_member` | History in every dimension |
 | Storage | PostgreSQL, then DuckDB | Keep each source file unchanged | [Bronze, silver and gold layers](https://docs.databricks.com/aws/en/lakehouse/medallion) |
 | Client mapping | YAML column map | A check report per client after each load | A reviewed [source-to-target spec](https://ohdsi.github.io/TheBookOfOhdsi/ExtractTransformLoad.html) per client, as in OMOP |
-| CI | Lint and 92% coverage fail the build | Required status checks on `main` | |
+| CI | `lint`, `coverage` and `airflow-smoke` must pass before a merge | Require the `client-analytics` runs too | |
 | Airflow | Smoke test in CI | Full DAG run with timeouts and alerts | Managed Airflow |
 | Scale | pandas and DuckDB | | PySpark and Delta, only for a client that needs it |

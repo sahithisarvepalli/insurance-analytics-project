@@ -314,19 +314,22 @@ def test_generated_html_does_not_load_from_cdn_script_tag(tmp_path):
 
 @pytest.mark.unit
 def test_groups_with_many_claims_but_few_members_are_hidden():
-    """40 claims from 3 people still describe 3 people."""
+    """40 claims from 3 people still describe 3 people.
+
+    The next smallest provider goes too, or PRV-FEW would be the total minus the others.
+    """
     providers = pd.DataFrame(
         {
-            "source_id": ["PRV-FEW", "PRV-MANY"],
-            "claims": [40, 60],
-            "members": [3, 50],
-            "paid_total": [9000.0, 5000.0],
-            "paid_avg": [225.0, 83.33],
+            "source_id": ["PRV-FEW", "PRV-MID", "PRV-MANY"],
+            "claims": [40, 60, 200],
+            "members": [3, 50, 150],
+            "paid_total": [9000.0, 5000.0, 20000.0],
+            "paid_avg": [225.0, 83.33, 100.0],
         }
     )
     page = _provider_content(providers)
     assert "PRV-MANY" in page
-    assert "PRV-FEW" not in page
+    assert "PRV-FEW" not in page and "PRV-MID" not in page
     assert "are not shown" in page
 
     conditions = pd.DataFrame(

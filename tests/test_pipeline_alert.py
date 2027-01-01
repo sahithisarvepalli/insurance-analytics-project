@@ -84,3 +84,11 @@ def test_main_writes_body(tmp_path, monkeypatch):
     (tmp_path / "jobs.json").write_text(json.dumps(_JOBS))
     main(["--jobs", "jobs.json", "--run-url", "u", "--run-number", "5", "--out", "alert.md"])
     assert "run #5" in (tmp_path / "alert.md").read_text()
+
+
+def test_a_rejected_kaggle_file_points_at_the_column_map():
+    """The nightly ingest now stops on a changed layout, not only on bad credentials."""
+    body = build_issue_body(
+        [("client-analytics / Analytics — client_c", "Ingest Kaggle dataset")], {}, "u", "9"
+    )
+    assert '"is not usable"' in body and "`column_map` in `config/kaggle.yaml`" in body

@@ -35,78 +35,30 @@ import os
 import pandas as pd
 import yaml
 
+from .file_contract import (
+    FLAGS,
+    OPTIONAL,
+    REQUIRED,
+    SourceFileError,
+    check_contract,
+    kinds,
+)
 from .kaggle_ingest import (
     _ensure_claims_keys,
     _validate_member_fk,
     _validate_provider_fk,
 )
-from .run_date import FIRST_DATE, last_date, resolve_run_date
 from .source_data import amount_name
 
 logger = logging.getLogger(__name__)
 
-# ────────────────────────────────────────────────────────────────────────────
-# File contract: what each client file must contain after column mapping.
-# Kinds: "id" (any non-blank value), "text", "number", "date", "flag" (yes/no).
-# ────────────────────────────────────────────────────────────────────────────
-_REQUIRED: dict[str, dict[str, str]] = {
-    "claims": {
-        "member_id": "id",
-        "provider_id": "id",
-        "service_date": "date",
-        "diagnosis_code": "text",
-        "procedure_code": "text",
-        "paid_amount": "number",
-    },
-    "members": {"member_id": "id"},
-    "providers": {"provider_id": "id"},
-}
-_OPTIONAL: dict[str, dict[str, str]] = {
-    "claims": {
-        "claim_id": "id",
-        "billed_amount": "number",
-        "allowed_amount": "number",
-        "place_of_service": "text",
-        "gender": "text",
-        "region": "text",
-        "age": "number",
-        "smoker": "flag",
-    },
-    "members": {
-        "person_id": "id",
-        "dob": "date",
-        "gender": "text",
-        "region": "text",
-        "smoker": "flag",
-        "effective_date": "date",
-        "termination_date": "date",
-    },
-    "providers": {"specialty": "text", "in_network": "flag", "region": "text"},
-}
-_FLAGS = {
-    "true": True,
-    "t": True,
-    "yes": True,
-    "y": True,
-    "1": True,
-    "false": False,
-    "f": False,
-    "no": False,
-    "n": False,
-    "0": False,
-}
-_MAX_EXAMPLES = 3
 
-
-class ClientFileError(ValueError):
+class ClientFileError(SourceFileError):
     """A client file does not match its contract. Names the client, the file and each column."""
 
     def __init__(self, client_id: str, filepath: str, problems: list[str]):
         self.client_id = client_id
-        self.filepath = filepath
-        self.problems = problems
-        lines = "\n".join(f"  - {p}" for p in problems)
-        super().__init__(f"Client '{client_id}', file '{filepath}' is not usable:\n{lines}")
+        super().__init__(f"Client '{client_id}'", filepath, problems)
 
 
 def _parse_client_config(
@@ -155,92 +107,6 @@ def _parse_client_config(
         )
 
     return client_id, client_name, files, col_maps, options
-
-
-def _bad_rows(series: pd.Series, kind: str, date_format: str) -> pd.Series:
-    """Return a boolean mask of values that are present but not of *kind*."""
-    present = series.notna() & (series.astype(str).str.strip() != "")
-    if kind == "number":
-        parsed = pd.to_numeric(series, errors="coerce")
-    elif kind == "date":
-        parsed = pd.to_datetime(series, errors="coerce", format=date_format)
-    elif kind == "flag":
-        parsed = series.astype(str).str.strip().str.lower().map(_FLAGS)
-    else:
-        return pd.Series(False, index=series.index)
-    return present & parsed.isna()
-
-
-def _describe(series: pd.Series, mask: pd.Series) -> str:
-    """Name the first few offending CSV lines (header is line 1) and their values."""
-    hits = series[mask].head(_MAX_EXAMPLES)
-    return ", ".join(f"line {i + 2}: {v!r}" for i, v in hits.items())
-
-
-def _dates_out_of_range(
-    df: pd.DataFrame, date_format: str, run_date: pd.Timestamp | str | None
-) -> list[str]:
-    """Return a message if a claim is dated outside the range the warehouse covers."""
-    if "service_date" not in df.columns:
-        return []
-    dates = pd.to_datetime(df["service_date"], errors="coerce", format=date_format)
-    last = last_date(resolve_run_date(run_date))
-    outside = (dates < FIRST_DATE) | (dates > last)
-    if not outside.any():
-        return []
-    return [
-        f"column 'service_date' has {int(outside.sum())} date(s) outside {FIRST_DATE.date()} "
-        f"to {last.date()} ({_describe(df['service_date'], outside)})"
-    ]
-
-
-def _check_contract(
-    df: pd.DataFrame, role: str, date_format: str, run_date: pd.Timestamp | str | None
-) -> list[str]:
-    """Return one message per broken rule for a mapped *role* frame (empty list = OK)."""
-    required = _REQUIRED.get(role, {})
-    kinds = {**_OPTIONAL.get(role, {}), **required}
-    problems = [
-        f"column '{col}' is missing (required {kind})"
-        for col, kind in required.items()
-        if col not in df.columns
-    ]
-    for col in required:
-        if col in df.columns:
-            blank = df[col].isna() | (df[col].astype(str).str.strip() == "")
-            if blank.any():
-                problems.append(
-                    f"column '{col}' has {int(blank.sum())} empty value(s) "
-                    f"({_describe(df[col], blank)})"
-                )
-    for col, kind in kinds.items():
-        if col in df.columns:
-            bad = _bad_rows(df[col], kind, date_format)
-            if bad.any():
-                problems.append(
-                    f"column '{col}' has {int(bad.sum())} value(s) that are not a {kind} "
-                    f"({_describe(df[col], bad)})"
-                )
-    if role == "claims":
-        problems += _repeated_claims(df) + _dates_out_of_range(df, date_format, run_date)
-    return problems
-
-
-def _repeated_claims(df: pd.DataFrame) -> list[str]:
-    """Return a message if two claims share a ``claim_id`` (blank IDs are not compared).
-
-    Checked here because load.py drops claim_id and lets PostgreSQL number the rows.
-    """
-    if "claim_id" not in df.columns:
-        return []
-    ids = df["claim_id"].astype("string").str.strip().replace("", pd.NA)
-    repeated = ids.notna() & ids.duplicated()
-    if not repeated.any():
-        return []
-    return [
-        f"column 'claim_id' repeats an earlier claim on {int(repeated.sum())} row(s) "
-        f"({_describe(df['claim_id'], repeated)})"
-    ]
 
 
 def _load_client_role_files(
@@ -303,7 +169,7 @@ def _load_client_role_files(
         problems = _unknown_columns(df, role, col_maps.get(role, {}), ignored)
         df = df.drop(columns=[c for c in df.columns if c in ignored])
         df = df.rename(columns=col_maps.get(role, {}))
-        problems += _check_contract(df, role, date_format, run_date)
+        problems += check_contract(df, role, date_format, run_date)
         if problems:
             raise ClientFileError(client_id, filepath, problems)
         result[role] = _cast(df, role, date_format)
@@ -313,7 +179,7 @@ def _load_client_role_files(
 
 def _unknown_columns(df: pd.DataFrame, role: str, col_map: dict, ignored: set) -> list[str]:
     """Columns the config does not account for: not mapped, not standard, not ignored."""
-    known = set(col_map) | set(_REQUIRED.get(role, {})) | set(_OPTIONAL.get(role, {})) | ignored
+    known = set(col_map) | set(REQUIRED.get(role, {})) | set(OPTIONAL.get(role, {})) | ignored
     return [
         f"column '{col}' is not in the client config (map it, or list it under "
         f"ignore_columns.{role})"
@@ -324,8 +190,7 @@ def _unknown_columns(df: pd.DataFrame, role: str, col_map: dict, ignored: set) -
 
 def _cast(df: pd.DataFrame, role: str, date_format: str) -> pd.DataFrame:
     """Convert checked number and date columns from text to their real types."""
-    kinds = {**_OPTIONAL.get(role, {}), **_REQUIRED.get(role, {})}
-    for col, kind in kinds.items():
+    for col, kind in kinds(role).items():
         if col not in df.columns:
             continue
         if kind == "number":
@@ -333,7 +198,7 @@ def _cast(df: pd.DataFrame, role: str, date_format: str) -> pd.DataFrame:
         elif kind == "date":
             df[col] = pd.to_datetime(df[col], format=date_format)
         elif kind == "flag":
-            df[col] = df[col].str.strip().str.lower().map(_FLAGS).astype("boolean")
+            df[col] = df[col].str.strip().str.lower().map(FLAGS).astype("boolean")
     return df
 
 

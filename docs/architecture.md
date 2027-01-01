@@ -6,7 +6,7 @@
 flowchart LR
     S["Source files<br/>Kaggle or client CSV"] -->|"YAML column map"| I["ingest"]
     I --> L["load.py<br/>PostgreSQL insurance schema"]
-    L --> T["transform.py<br/>5 KPI CSVs"]
+    L --> T["transform.py<br/>7 summary CSVs"]
     L --> M["model.py<br/>model_metrics.csv"]
     L --> W["dw_load.py<br/>DuckDB star schema + checks"]
     T --> W
@@ -32,23 +32,26 @@ transform CSVs, for its summary tables.
 
 Shared code: `utils.py` (database connection), `run_date.py` (the run date), `paths.py` (keeps
 command-line paths inside the repo), `privacy.py` ([small cell suppression](small-cell-suppression.md)),
-`source_data.py` ([missing columns and amount names](reports.md#missing-columns)).
+`source_data.py` ([missing columns and amount names](reports.md#missing-columns)), `file_contract.py`
+(the [file checks](#client-file-rules) for client and Kaggle files).
 
 ## Tables
 
 **PostgreSQL**, schema `insurance` ([DDL](../src/sql/ddl_create_tables.sql)): `member`, `member_condition`,
-`provider` and `claim`. Text member and provider IDs are replaced with integer keys on load;
-`person_id` and `provider.source_id` keep the source's IDs. `member_condition` has one row per member
+`provider` and `claim`. A claim must have a member, a provider and a paid amount, and a member's
+coverage cannot end before it starts, so a load that skips a check still cannot store them. Text
+member and provider IDs are replaced with integer keys on load; `person_id`, `provider.source_id`
+and `claim.source_claim_id` keep the source's IDs, so a figure can be traced to its file line. `member_condition` has one row per member
 and chronic condition, and is filled only by a Kaggle dataset with `conditions` in its config.
 
 **DuckDB** ([DDL](../src/sql/ddl_dw.sql)):
 
 | Table | Source |
 | ----- | ------ |
-| `dim_member` | `insurance.member`, plus `age_band` |
+| `dim_member` | `insurance.member` with `person_id`, plus `age_band` |
 | `dim_provider` | `insurance.provider` |
 | `dim_date` | Generated: 1990-01-01 to one year after the run date |
-| `fact_claims` | `insurance.claim` |
+| `fact_claims` | `insurance.claim` with `source_claim_id`; amounts are `DECIMAL(12,2)` |
 | `summary_kpis`, `summary_monthly`, `summary_paid_to_billed`, `summary_network`, `summary_provider`, `summary_condition` | The matching transform CSVs |
 
 `run_quality_checks` in `dw_load.py` fails the load if:
@@ -81,6 +84,9 @@ Accuracy is not reported, because calling nobody high-cost is already 90% accura
 | High-cost members found | Share of high-cost members the model flags | The share of members flagged |
 | Correct flags | Share of flagged members who are high-cost | 10% |
 
+With an AUC under 0.6, `model_metrics.csv` adds a "Close to guessing" verdict, which the dashboard,
+workbook and job summary all show, so the scores are not read as a model to act on.
+
 ## Client file rules
 
 `client_ingest.py` checks each client CSV after renaming its columns. A file that breaks a rule stops
@@ -94,9 +100,15 @@ the load with an error naming the client, the file and each column.
 | Types | Numbers and dates must parse. Dates are ISO (`2023-01-31`) unless `date_format` is set |
 | Date range | `service_date` must fall between 1990-01-01 and one year after the run date |
 | No repeated claims | If the file has a `claim_id`, no two rows may share one |
+| Coverage dates | A member's `termination_date` cannot be before their `effective_date` |
 | Text width | A value longer than its column, such as a code over 8 characters or a region over 50, is refused, not cut |
 
 Members and providers are derived from the claims file when a client sends no separate files.
+
+Kaggle files go through the same checks in `kaggle_ingest.py`, with a smaller required set, because
+a Kaggle file has fewer columns. A file stops the load when a column named in its column map is gone,
+a mapped value has the wrong type, `paid_amount` is missing or blank, a member, provider or service
+date is blank, or a claim is dated outside the warehouse's range. Unmapped Kaggle columns are dropped.
 
 These load without an error:
 
@@ -118,14 +130,13 @@ These load without an error:
 
 ## Known limits
 
-- **Kaggle files are not checked for layout changes.** If a mapped column is renamed at the
-  source, it loads as empty and its report disappears without an error.
 - **Acme and MedTrust have made-up IDs.** Their Kaggle files have no member or provider IDs, so each claim
   is its own member and all claims share provider 1. The provider report is left out for them.
 - **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
   with the source CSV.
-- **Repeated claims are caught only by `claim_id`.** A client file without that column, or a Kaggle file,
-  can still hold the same claim twice.
+- **Repeated claims are caught only by `claim_id`.** A client file without that column, or the
+  insurance charges and healthcare admissions Kaggle files, which have none, can still hold the same
+  claim twice.
 - **No history.** Each run is a full refresh, so `dim_member` holds only the latest values.
 - **Age is days // 365.** Ignoring leap days makes a member a year older a few days early.
 

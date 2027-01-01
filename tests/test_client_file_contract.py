@@ -176,3 +176,28 @@ def test_date_outside_the_warehouse_range_is_reported(tmp_path, monkeypatch, dat
         ClientFileError, match=rf"1 date\(s\) outside 1990-01-01 to 2027-01-01 \(line 4: '{date}'"
     ):
         _load(tmp_path, claims)
+
+
+def test_coverage_that_ends_before_it_starts_is_reported(tmp_path):
+    members = tmp_path / "members.csv"
+    pd.DataFrame(
+        {
+            "patient_id": ["M1", "M2"],
+            "effective_date": ["2023-01-01", "2023-06-01"],
+            "termination_date": ["2023-12-31", "2023-05-31"],
+        }
+    ).to_csv(members, index=False)
+    claims = tmp_path / "claims.csv"
+    _good_claims().to_csv(claims, index=False)
+    cfg = {
+        "client_id": "acme",
+        "files": {"claims": str(claims), "members": str(members)},
+        "column_map": {"claims": _MAP, "members": {"patient_id": "member_id"}},
+    }
+    path = tmp_path / "acme.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    with pytest.raises(
+        ClientFileError,
+        match=r"'termination_date' is before 'effective_date' on 1 row\(s\) \(line 3: '2023-05-31'\)",
+    ):
+        load_client_data(str(path))

@@ -24,6 +24,15 @@ def test_map_to_surrogate_keeps_numeric_strings():
     assert new_fk["member_id"].tolist() == [1002, 1001]
 
 
+@pytest.mark.parametrize("bad", ["M9", "1003"])
+def test_map_to_surrogate_names_a_claim_key_missing_from_numeric_members(bad):
+    """Numeric member IDs once turned a claim's "M9" into an empty key without a word."""
+    dim = pd.DataFrame({"member_id": ["1001", "1002"]})
+    fk = pd.DataFrame({"member_id": ["1001", bad]})
+    with pytest.raises(ValueError, match=f"'member_id'.*'{bad}'"):
+        _map_to_surrogate(dim, "member_id", fk)
+
+
 def test_map_to_surrogate_keeps_ids_with_leading_zeros_apart():
     dim = pd.DataFrame({"member_id": ["007", "7"]})
     fk = pd.DataFrame({"member_id": ["7", "007"]})

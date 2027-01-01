@@ -74,9 +74,9 @@ Each step is its own program, so it can be run, tested and repeated alone.
 | --- | --- | --- | --- |
 | 1. Ingest | `kaggle_ingest.py`, `client_ingest.py` | CSV and a YAML column map | Tables in memory |
 | 2. Load | `load.py` | Those tables | PostgreSQL |
-| 3. Transform | `transform.py` | PostgreSQL | 5 CSV files |
+| 3. Transform | `transform.py` | PostgreSQL | 7 summary CSV files |
 | 4. Model | `model.py` | PostgreSQL | `model_metrics.csv` |
-| 5. Warehouse | `dw_load.py` | PostgreSQL and the 5 CSV files | `insurance_dw.duckdb`, `dw_quality.json` |
+| 5. Warehouse | `dw_load.py` | PostgreSQL and the summary CSV files | `insurance_dw.duckdb`, `dw_quality.json` |
 | 6. Report | `report.py`, `generate_html_report.py`, `build_pages.py` | The CSV files and check results | Excel, dashboard, website |
 
 ## 3. Follow one claim through the pipeline
@@ -241,7 +241,7 @@ Each pull request starts these jobs:
 | `lint` | Searches for saved passwords, checks style and types, looks for risky code |
 | `client-analytics` | Runs the whole pipeline on a small made-up file for each client |
 | `airflow-smoke` | Starts Airflow and runs one step |
-| `coverage` | Runs the tests against a real PostgreSQL. At least 92% of the code must be exercised |
+| `coverage` | Runs the tests against a real PostgreSQL. At least 95% of the code must be exercised |
 | `sonarcloud` | Sends the results to a code quality service |
 
 Coverage alone proves little: code can run without its answer being checked. So the tests also compare the

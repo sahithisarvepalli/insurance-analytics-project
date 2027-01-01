@@ -119,6 +119,7 @@ def test_dim_member_age_band_uses_run_date():
     members = pd.DataFrame(
         {
             "member_id": [1],
+            "person_id": ["M1"],
             "dob": pd.to_datetime(["1996-12-09"]),
             "gender": ["F"],
             "region": ["East"],

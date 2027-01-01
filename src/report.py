@@ -1,7 +1,6 @@
-"""Generate an insurance compliance Excel summary report from the transform and model outputs.
+"""Generate the Excel summary report from the transform and model outputs.
 
-The report conforms to standard insurance analytics reporting requirements and
-includes the following worksheets:
+The workbook has the following worksheets:
 
 * **KPIs** — claim counts, paid totals, and averages segmented by age band,
   member region, and network status.
@@ -171,7 +170,7 @@ def _write_workbook(xl: pd.ExcelWriter, outputs: dict[str, pd.DataFrame | None])
 
 
 def main(out, output_dir: str = "outputs", client_name: str = "Insurance Analytics"):
-    """Compile insurance compliance KPI outputs into a single Excel workbook.
+    """Compile the KPI and model outputs into a single Excel workbook.
 
     Parameters
     ----------
@@ -198,7 +197,7 @@ def main(out, output_dir: str = "outputs", client_name: str = "Insurance Analyti
 def cli(argv: list[str] | None = None) -> None:
     """Command-line entry point. Paths must stay inside the project folder."""
     ap = argparse.ArgumentParser(
-        description="Generate an insurance compliance Excel report from transform outputs."
+        description="Generate the Excel summary report from transform outputs."
     )
     ap.add_argument(
         "--out",

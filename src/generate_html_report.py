@@ -43,7 +43,7 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from .paths import safe_path
-from .privacy import MIN_CLAIMS, suppress_small_groups
+from .privacy import MIN_CLAIMS, publishable, suppress_small_groups
 from .source_data import DEFAULT_AMOUNT, not_supplied, read_amount_name, read_data_check
 
 try:
@@ -683,15 +683,6 @@ def _diagnosis_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     return _fig_card(fig) + _hidden_note(df, shown)
 
 
-def _large_enough(df: pd.DataFrame, key: str) -> pd.DataFrame:
-    """Return the rows of *df* with enough claims and enough members to publish.
-
-    Many claims can still belong to one person, so members are checked too.
-    """
-    shown = suppress_small_groups(df, [key])
-    return shown[shown["members"] >= MIN_CLAIMS]
-
-
 def _two_bars(
     df: pd.DataFrame, label: str, bars: list[tuple[str, str, str]], left_margin: int
 ) -> go.Figure:
@@ -726,7 +717,7 @@ def _provider_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) -> 
     if df is None or df.empty:
         return '<div class="no-data">No provider data available.</div>'
 
-    shown = _large_enough(df, "source_id")
+    shown = publishable(df, "source_id")
     if shown.empty:
         return _ALL_HIDDEN
     top10 = shown.nlargest(10, "paid_total").astype({"source_id": str})
@@ -745,7 +736,7 @@ def _condition_content(df: pd.DataFrame | None, amount: str = DEFAULT_AMOUNT) ->
     if df is None or df.empty:
         return '<div class="no-data">No chronic condition data available.</div>'
 
-    shown = _large_enough(df, "condition")
+    shown = publishable(df, "condition", overlapping=True)
     if shown.empty:
         return _ALL_HIDDEN
     rows = shown.sort_values("paid_per_member", ascending=False)

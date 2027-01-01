@@ -43,7 +43,7 @@ Read the doc for the part you are changing. Update it in the same PR.
 | `ruff format --check` | `make format` |
 | `mypy` | `make check-types` |
 | `pylint` or `bandit` | `make lint quality`. Fix the code before adding a disable comment |
-| Coverage below 92% | Add tests for the uncovered lines `make test` prints |
+| Coverage below 95% | Add tests for the uncovered lines `make test` prints |
 | `client-analytics` | Seed the database, then run the failing `python -m src.<stage>` locally |
 | `airflow-smoke` | On a machine with Docker and the dev container running: `make airflow-up airflow-smoke` |
 | Nightly run | Start from the open `pipeline-failure` issue. It names the step and the fix |
