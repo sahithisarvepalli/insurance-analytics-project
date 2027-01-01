@@ -88,6 +88,9 @@ Accuracy is not reported, because calling nobody high-cost is already 90% accura
 With an AUC under 0.6, `model_metrics.csv` adds a "Close to guessing" verdict, which the dashboard,
 workbook and job summary all show, so the scores are not read as a model to act on.
 
+The features and the costs come from the same file and period, so the scores show how well the model
+explains that period's costs. They do not show how well it would forecast the next year's.
+
 ## Client file rules
 
 `client_ingest.py` checks each client CSV after renaming its columns. A file that breaks a rule stops

@@ -179,8 +179,8 @@ It learns from 80% of members and is scored on the other 20%. Three details are 
   fewer than 11 people. The report then says "Not trained".
 
 On the live site Acme scores an AUC of 0.98, helped by a column that says who smokes. MedTrust scores 0.50, no
-better than a coin toss. Accuracy is not shown, because always answering "no" would be right for 90% of
-members and find nobody.
+better than a coin toss. Medicare scores 0.78 with the members' chronic conditions, and 0.54 without them.
+Accuracy is not shown, because always answering "no" would be right for 90% of members and find nobody.
 
 ### Step 5: warehouse and checks
 
