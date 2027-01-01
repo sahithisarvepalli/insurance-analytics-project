@@ -47,5 +47,25 @@ Pre-commit runs gitleaks, ruff, bandit, docformatter and basic file checks on ea
 
 ## Releases
 
-Run **Manual Release** (`release.yml`) from the Actions tab. It tags the next patch version, and
-GitHub writes the release notes from the pull requests merged since the last tag.
+1. Run **Release** (`release.yml`) from the Actions tab on `main`. Leave **bump** on `auto`, or pick
+   `patch`, `minor` or `major`. It stops if the last CI run on `main` failed or a draft is open.
+2. Open the draft it links to and select **Publish release**. That creates the tag.
+
+`cliff.toml` turns the titles of the merged pull requests into the notes and the version.
+`pr-title.yml` checks each title:
+
+| Title | Section | Version |
+| --- | --- | --- |
+| `feat!:`, `fix!:` or any type with `!` | Breaking Changes | major, or minor before `v1.0.0` |
+| `feat:` | Features | minor |
+| `fix:` | Bug Fixes | patch |
+| `perf:` | Performance | patch |
+| `refactor:` | Refactoring | patch |
+| `docs:` | Documentation | patch |
+| `test:`, `ci:`, `build:`, `chore:`, `style:` | Maintenance | patch |
+| `revert:` | Other Changes | patch |
+
+Merge with **Create a merge commit** or **Squash and merge**. **Rebase and merge** leaves the pull
+request out of the notes. A squash of a single commit uses that commit's subject, not the title.
+
+Preview the notes with `pipx run git-cliff==2.14.2 --unreleased --bump`.
