@@ -40,6 +40,6 @@ Only the **Today** column is built.
 | Member history | Overwritten | [Type 2](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/) `dim_member` | History in every dimension |
 | Storage | PostgreSQL, then DuckDB | Keep each source file unchanged | [Bronze, silver and gold layers](https://docs.databricks.com/aws/en/lakehouse/medallion) |
 | Client mapping | YAML column map | A check report per client after each load | A reviewed [source-to-target spec](https://ohdsi.github.io/TheBookOfOhdsi/ExtractTransformLoad.html) per client, as in OMOP |
-| CI | `lint`, `coverage` and `airflow-smoke` must pass before a merge | Require the `client-analytics` runs too | |
+| CI | `CI Status` must pass before a merge. It covers every job except `sonarcloud` | | |
 | Airflow | Smoke test in CI | Full DAG run with timeouts and alerts | Managed Airflow |
 | Scale | pandas and DuckDB | | PySpark and Delta, only for a client that needs it |

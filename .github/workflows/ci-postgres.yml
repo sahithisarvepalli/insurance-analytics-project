@@ -64,6 +64,26 @@ jobs:
           radon cc src -a -nb
           radon mi src -nb
 
+  # Release notes and the next version come from pull request titles (cliff.toml).
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Title is a Conventional Commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          title=$(gh api "$PR" --jq .title) # the live title, so a re-run sees an edit
+          types='feat|fix|perf|refactor|docs|test|ci|build|chore|style|revert'
+          if [[ ! "$title" =~ ^($types)(\([a-z0-9-]+\))?!?:\ [^\ ] ]]; then
+            echo "::error::Start the title with a type, such as 'feat: add a KPI', then re-run this job. Types: ${types//|/, }"
+            exit 1
+          fi
+
   # ── JOB 2: Client pipeline test ──────────────────────────────────────────────
   # Runs every stage for each client, starting from a small CSV in that client's
   # own layout (tests/fixtures/clients/), loaded through its YAML column map.
@@ -207,6 +227,22 @@ jobs:
             -Dsonar.organization=sahithisarvepalli
             -Dsonar.projectKey=sahithisarvepalli_insurance-analytics-project
             -Dsonar.host.url=https://sonarcloud.io
+
+  # The only check the main ruleset needs. Add each new job that must pass to this list.
+  ci-status:
+    name: CI Status
+    if: always()
+    needs: [lint, pr-title, client-analytics, airflow-smoke, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every required job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          # A job is skipped when it does not apply, such as pr-title on a push.
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS"
 
   # ── GitHub Pages ────────────────────────────────────────────────────────────
   # Pages are NOT deployed from CI. The 20-row seed fixtures used here must
