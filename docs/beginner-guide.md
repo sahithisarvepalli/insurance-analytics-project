@@ -243,6 +243,8 @@ Each pull request starts these jobs:
 | `airflow-smoke` | Starts Airflow and runs one step |
 | `coverage` | Runs the tests against a real PostgreSQL. At least 95% of the code must be exercised |
 | `sonarcloud` | Sends the results to a code quality service |
+| `pr-title` | Checks that the pull request title starts with a type, such as `feat:` or `fix:` |
+| `CI Status` | Passes only when the jobs above pass, leaving out `sonarcloud`. A merge needs it |
 
 Coverage alone proves little: code can run without its answer being checked. So the tests also compare the
 KPIs with totals worked out by hand

@@ -6,6 +6,7 @@ code, tests, `config/`, dependencies, workflows, `airflow/` or the dev container
 ```
 lint ──┬── client-analytics ── coverage ── sonarcloud
        └── airflow-smoke
+pr-title
 ```
 
 | Job | What it does |
@@ -13,10 +14,12 @@ lint ──┬── client-analytics ── coverage ── sonarcloud
 | `lint` | `gitleaks` over the whole git history, `make lock-check`, then `ruff`, `pylint`, `mypy`, `bandit`, `radon` |
 | `client-analytics` | Loads each client's sample file from `tests/fixtures/clients/` through its YAML column map, then runs every stage, including the warehouse checks. Does not deploy the site |
 | `airflow-smoke` | Starts Airflow and runs the [smoke test](orchestration.md#smoke-test-does-the-setup-work) |
+| `pr-title` | Checks that the pull request title is a Conventional Commit. After you fix a title, re-run the job |
 | `coverage` | Runs `pytest` against PostgreSQL. Fails below 95% coverage |
 | `sonarcloud` | Sends coverage, pylint and bandit results to SonarCloud, which posts its quality gate as a separate check. Skipped for Dependabot, which gets no secrets |
 
-The `main` ruleset requires `lint`, `coverage` and `airflow-smoke` to pass before a merge.
+The `main` ruleset requires one check, `CI Status`. It fails when any job in its `needs` list fails or is
+cancelled: every job above except `sonarcloud`. To make a new job required, add it to that list.
 
 Raise the coverage floor as coverage grows. Do not lower it to get a PR through.
 
@@ -52,7 +55,7 @@ Pre-commit runs gitleaks, ruff, bandit, docformatter and basic file checks on ea
 2. Open the draft it links to and select **Publish release**. That creates the tag.
 
 `cliff.toml` turns the titles of the merged pull requests into the notes and the version.
-`pr-title.yml` checks each title:
+The `pr-title` job checks each title:
 
 | Title | Section | Version |
 | --- | --- | --- |
