@@ -169,7 +169,8 @@ pipeline-local:
 #   make pipeline-client CLIENT_CONFIG=config/clients/client_a.yaml CLIENT_ID=client_a CLIENT_NAME="Acme Health Plans"
 #   make pipeline-client CLIENT_CONFIG=config/kaggle.yaml KAGGLE_DATASET=healthcare_admissions CLIENT_ID=client_b CLIENT_NAME="MedTrust Group"
 # A client with data_as_of in its YAML is aged on that date, as in CI. RUN_DATE=... overrides it.
-pipeline-client: export RUN_DATE ?= $(shell python -m src.run_date --client $(CLIENT_ID))
+# A bad data_as_of stops the run: an empty RUN_DATE would age members to today.
+pipeline-client: export RUN_DATE ?= $(shell python -m src.run_date --client $(CLIENT_ID))$(if $(filter-out 0,$(.SHELLSTATUS)),$(error Could not read data_as_of for $(CLIENT_ID)))
 pipeline-client:
 	@echo "🚀 [$(CLIENT_ID)] Loading data..."
 	@if echo "$(CLIENT_CONFIG)" | grep -q 'clients/'; then \

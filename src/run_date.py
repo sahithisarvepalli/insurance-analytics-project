@@ -20,6 +20,7 @@ from datetime import datetime
 import pandas as pd
 import yaml
 
+from .paths import safe_path
 from .utils import logger
 
 RUN_DATE_ENV = "RUN_DATE"
@@ -89,7 +90,7 @@ def client_as_of(client: str, clients_dir: str = "config/clients") -> str:
     A client whose claims stop in the past ages its members on that date. CI and
     ``make pipeline-client`` both read it here, so a local run matches CI.
     """
-    path = os.path.join(clients_dir, f"{client}.yaml")
+    path = safe_path(f"{client}.yaml", base=clients_dir)
     if not os.path.isfile(path):
         return ""
     with open(path, encoding="utf-8") as fh:

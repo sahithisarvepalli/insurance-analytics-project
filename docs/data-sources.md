@@ -48,7 +48,8 @@ the real Medicare population. The dashboard says so at the top. The text is `dat
 - Each file is pinned by its row count and SHA-256 in `pins` in `config/kaggle.yaml`, the same files
   sas-analytics-project pins. Kaggle serves the newest version, so a changed file stops the load
   instead of changing the published figures. To take a new version, check what changed, then update
-  the pin with `sha256sum <file>` and its row count.
+  the pin with `sha256sum <file>` and its row count. A file already in `data/kaggle/` is not downloaded
+  again, so delete it first.
 - Published pages hide groups with fewer than 11 claims. Provider and condition charts also hide groups
   with fewer than 11 members ([why](small-cell-suppression.md)).
 - These rules make the site safe for public data. They do not make this repo ready for real patient

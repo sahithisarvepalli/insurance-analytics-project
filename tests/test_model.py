@@ -53,6 +53,20 @@ def test_test_members_do_not_move_the_high_cost_cut_off():
     assert len(x_test) == 120
 
 
+def test_no_scores_when_the_training_cut_off_leaves_too_few_test_members(tmp_path):
+    """55 members are high-cost overall, but the 11 held back fall under the training cut-off."""
+    members = _member_frame(552)
+    X, y = _build_features(members)
+    _, x_test, _, _ = _split_members(X, y, members["paid_total"])
+    high_cost = y[y == 1].index
+    members.loc[high_cost.difference(x_test.index), "paid_total"] = 1_000_000.0
+    metrics = _run(members, tmp_path)
+    assert metrics.loc["Model"].tolist() == [
+        "Not trained",
+        "Fewer than 11 high-cost members to test on",
+    ]
+
+
 def test_each_condition_is_a_feature():
     """A member with none counts as 0 for every condition, not as unknown."""
     members = _member_frame(4)

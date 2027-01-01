@@ -85,6 +85,11 @@ def test_a_client_with_old_claims_is_aged_on_its_data_as_of():
     assert client_as_of("no_such_client") == ""
 
 
+def test_a_client_id_cannot_read_a_file_outside_the_clients_folder():
+    with pytest.raises(ValueError, match="Path must stay inside"):
+        client_as_of("../kaggle")
+
+
 def test_model_features_ignore_the_clock():
     frame = pd.DataFrame(
         {

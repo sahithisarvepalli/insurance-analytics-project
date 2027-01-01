@@ -125,6 +125,12 @@ def _measure(
     Accuracy is left out: calling nobody high-cost is already 90% accurate.
     """
     x_train, x_test, y_train, y_test = _split_members(X, y, paid)
+    # The training cut-off can be above the one that sized the split, so count again.
+    fewest = round(_MIN_HIGH_COST * _TEST_SHARE)
+    if y_test.sum() < fewest:
+        problem = f"Fewer than {fewest} high-cost members to test on"
+        logger.warning("Model not trained: %s", problem)
+        return [("Model", "Not trained", problem)]
     model.fit(x_train, y_train)
     flagged = model.predict(x_test)
     auc = roc_auc_score(y_test, model.predict_proba(x_test)[:, 1])

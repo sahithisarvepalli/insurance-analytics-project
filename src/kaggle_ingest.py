@@ -37,6 +37,7 @@ from .source_data import amount_name
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = "config/kaggle.yaml"
+_SOURCE_NAME = "Kaggle source"  # how an error names the file
 _CODE_COLUMNS = ("diagnosis_code", "procedure_code")
 
 # A Kaggle file has fewer columns than a client file: missing IDs are made up and other
@@ -295,7 +296,7 @@ def _check_pins(dest_dir: str, files: dict, pins: dict | None) -> None:
                 f"found {found['rows']} rows and SHA-256 {found['sha256']}"
             )
     if problems:
-        raise SourceFileError("Kaggle source", dest_dir, problems)
+        raise SourceFileError(_SOURCE_NAME, dest_dir, problems)
 
 
 def _load_role_files(
@@ -331,7 +332,7 @@ def _load_role_files(
     if len(parts.get("claims", ())) > 1:
         repeated = repeated_claims(result["claims"])
         if repeated:
-            raise SourceFileError("Kaggle source", dest_dir, repeated)
+            raise SourceFileError(_SOURCE_NAME, dest_dir, repeated)
     return result
 
 
@@ -346,7 +347,7 @@ def _read_source(
     df = raw.rename(columns=col_map)
     problems = _missing_mapped_columns(raw, col_map) + _check_source(df, role, run_date)
     if problems:
-        raise SourceFileError("Kaggle source", path, problems)
+        raise SourceFileError(_SOURCE_NAME, path, problems)
     return df
 
 
