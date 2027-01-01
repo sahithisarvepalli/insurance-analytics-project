@@ -69,11 +69,12 @@ conditions counts in both.
 ## The high-cost model
 
 `model.py` predicts which members are in the top 10% by paid total, from age, region, network
-status and smoking. A feature the source lacks is not used.
+status, smoking and chronic conditions. A feature the source lacks is not used.
 
 - 20% of members are held back, with a fixed seed, and every score comes from them.
 - Only 10% of members are high-cost, so both classes weigh the same in training.
 - A region with fewer than 100 training members joins the other small ones.
+- Each chronic condition is its own yes/no feature. A member with none listed counts as not having it.
 - With fewer than 55 high-cost members, no model is trained: under 11 would be left to test on.
 
 Accuracy is not reported, because calling nobody high-cost is already 90% accurate. The report shows:
@@ -86,6 +87,9 @@ Accuracy is not reported, because calling nobody high-cost is already 90% accura
 
 With an AUC under 0.6, `model_metrics.csv` adds a "Close to guessing" verdict, which the dashboard,
 workbook and job summary all show, so the scores are not read as a model to act on.
+
+The features and the costs come from the same file and period, so the scores show how well the model
+explains that period's costs. They do not show how well it would forecast the next year's.
 
 ## Client file rules
 
@@ -114,7 +118,7 @@ These load without an error:
 
 - **Negative amounts** count as reversals and reduce the totals. The load logs how many there are.
 - **Members with no age** have no age band, and the model leaves them out. If no member has an age, the
-  model uses region and network status. With none of the three, it is not trained.
+  model uses the other features. With no features at all, it is not trained.
 
 ## Design decisions
 
