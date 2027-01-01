@@ -11,7 +11,7 @@ import pytest
 from src import dw_load
 from src.kaggle_ingest import _derive_members
 from src.model import _build_features
-from src.run_date import RUN_DATE_ENV, age_band, age_on, resolve_run_date
+from src.run_date import RUN_DATE_ENV, age_band, age_on, client_as_of, resolve_run_date
 
 _DAY = pd.Timestamp("2026-12-08")
 
@@ -76,6 +76,13 @@ def test_a_leap_day_birthday_counts_from_1_march():
     dob = pd.Series(pd.to_datetime(["2000-02-29"]))
     assert age_on(dob, pd.Timestamp("2026-02-28")).iloc[0] == 25
     assert age_on(dob, pd.Timestamp("2026-03-01")).iloc[0] == 26
+
+
+def test_a_client_with_old_claims_is_aged_on_its_data_as_of():
+    # CI and make pipeline-client both read this, so local runs match CI.
+    assert client_as_of("client_c") == "2009-12-31"
+    assert client_as_of("client_a") == ""
+    assert client_as_of("no_such_client") == ""
 
 
 def test_model_features_ignore_the_clock():

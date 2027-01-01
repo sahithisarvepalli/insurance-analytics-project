@@ -18,6 +18,7 @@ import os
 from datetime import datetime
 
 import pandas as pd
+import yaml
 
 from .utils import logger
 
@@ -82,6 +83,20 @@ def age_band(age: pd.Series) -> pd.Series:
     )
 
 
+def client_as_of(client: str, clients_dir: str = "config/clients") -> str:
+    """Return the client's ``data_as_of``, or ``""`` when its claims run up to today.
+
+    A client whose claims stop in the past ages its members on that date. CI and
+    ``make pipeline-client`` both read it here, so a local run matches CI.
+    """
+    path = os.path.join(clients_dir, f"{client}.yaml")
+    if not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8") as fh:
+        value = (yaml.safe_load(fh) or {}).get("data_as_of") or ""
+    return resolve_run_date(str(value)).strftime(_FORMAT) if value else ""
+
+
 def add_run_date_argument(parser: argparse.ArgumentParser) -> None:
     """Add the shared ``--run-date`` option to a step's command line."""
     parser.add_argument(
@@ -89,3 +104,14 @@ def add_run_date_argument(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=f"Date the run is for, YYYY-MM-DD. Default: ${RUN_DATE_ENV}, else today.",
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Print a client's ``data_as_of``, or nothing, for the workflow and the Makefile."""
+    ap = argparse.ArgumentParser(description="Print the date a client's claims are aged on.")
+    ap.add_argument("--client", required=True, help="Client ID, such as client_c.")
+    print(client_as_of(ap.parse_args(argv).client))
+
+
+if __name__ == "__main__":
+    main()

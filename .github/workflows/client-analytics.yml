@@ -119,7 +119,7 @@ jobs:
       # A client whose claims stop in the past sets data_as_of, so ages are right for its claims.
       - name: Set the run date
         run: |
-          as_of=$(python -c "import os, yaml; print(yaml.safe_load(open('config/clients/' + os.environ['CLIENT'] + '.yaml')).get('data_as_of', ''))")
+          as_of=$(python -m src.run_date --client "$CLIENT")
           if [ -n "$as_of" ]; then echo "RUN_DATE=$as_of" >> "$GITHUB_ENV"; fi
 
       # ── Load client data ────────────────────────────────────────────────────
