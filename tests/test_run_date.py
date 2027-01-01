@@ -78,6 +78,7 @@ def test_model_features_ignore_the_clock():
             "member_region": ["North", "South"] * 10,
             "in_network": [True, False] * 10,
             "smoker": None,
+            "conditions": None,
             "paid_total": [float(i) for i in range(20)],
         }
     )
