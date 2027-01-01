@@ -30,6 +30,8 @@ STEP_FIXES = {
         'If the log says a file "is not usable", the dataset changed its layout or values. '
         "Compare the columns it lists with `column_map` in `config/kaggle.yaml` and fix the "
         "mapping, not the check.",
+        "If it lists an expected and a found SHA-256, Kaggle has a new version of the file. "
+        "Check what changed before updating `pins` in `config/kaggle.yaml`.",
         "Check that the `KAGGLE_USERNAME` and `KAGGLE_KEY` secrets are set and the key has "
         "not expired (Kaggle → Settings → API → Create new token).",
         "Check that the dataset in `config/kaggle.yaml` or the client's YAML still exists "

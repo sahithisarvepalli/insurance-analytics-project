@@ -45,6 +45,10 @@ the real Medicare population. The dashboard says so at the top. The text is `dat
 
 ## Rules for every source
 
+- Each file is pinned by its row count and SHA-256 in `pins` in `config/kaggle.yaml`, the same files
+  sas-analytics-project pins. Kaggle serves the newest version, so a changed file stops the load
+  instead of changing the published figures. To take a new version, check what changed, then update
+  the pin with `sha256sum <file>` and its row count.
 - Published pages hide groups with fewer than 11 claims. Provider and condition charts also hide groups
   with fewer than 11 members ([why](small-cell-suppression.md)).
 - These rules make the site safe for public data. They do not make this repo ready for real patient
@@ -55,4 +59,5 @@ the real Medicare population. The dashboard says so at the top. The text is `dat
 1. Find the original source. The uploader's licence is not enough.
 2. Check that the licence allows this use, and that no record describes a real person.
 3. Load only the columns a report needs.
-4. Add a row to the table above, and a `data_note` if readers could mistake the data for real.
+4. Pin every file it loads in `config/kaggle.yaml`. A test fails on a file without a pin.
+5. Add a row to the table above, and a `data_note` if readers could mistake the data for real.

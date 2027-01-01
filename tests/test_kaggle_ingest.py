@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -613,3 +614,47 @@ def test_a_claim_repeated_across_split_files_stops_the_load(tmp_path):
     )
     with pytest.raises(SourceFileError, match="'claim_id' repeats an earlier claim on 1 row"):
         load_kaggle_data(cfg_path)
+
+
+def _pin_config(cfg_path: str, pins: dict) -> None:
+    """Add *pins* to the one dataset in the config at *cfg_path*."""
+    with open(cfg_path, encoding="utf-8") as fh:
+        config = yaml.safe_load(fh)
+    config["datasets"][config["active_dataset"]]["pins"] = pins
+    with open(cfg_path, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(config, fh)
+
+
+@pytest.mark.unit
+def test_a_pinned_file_loads(tmp_path):
+    path = _write_claims_csv(tmp_path / "kaggle")
+    cfg_path = _write_config(tmp_path)
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    _pin_config(cfg_path, {"claims.csv": {"rows": 2, "sha256": sha}})
+    assert len(load_kaggle_data(cfg_path)["claims"]) == 2
+
+
+@pytest.mark.unit
+def test_a_new_version_of_a_pinned_file_stops_the_load(tmp_path):
+    path = _write_claims_csv(tmp_path / "kaggle")
+    cfg_path = _write_config(tmp_path)
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    _pin_config(cfg_path, {"claims.csv": {"rows": 2, "sha256": sha}})
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write("300.0,F,50,North\n")
+    with pytest.raises(SourceFileError, match="expected 2 rows .* found 3 rows"):
+        load_kaggle_data(cfg_path)
+
+
+@pytest.mark.unit
+def test_every_configured_kaggle_file_is_pinned():
+    with open("config/kaggle.yaml", encoding="utf-8") as fh:
+        datasets = yaml.safe_load(fh)["datasets"]
+    for name, dataset in datasets.items():
+        files = dataset["files"].values()
+        names = [
+            f for entry in files for f in (entry.values() if isinstance(entry, dict) else [entry])
+        ]
+        pins = dataset.get("pins", {})
+        for filename in names:
+            assert set(pins.get(filename, {})) == {"rows", "sha256"}, f"{name}: {filename}"

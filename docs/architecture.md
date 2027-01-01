@@ -136,8 +136,8 @@ These load without an error:
 
 - **Acme and MedTrust have made-up IDs.** Their Kaggle files have no member or provider IDs, so each claim
   is its own member and all claims share provider 1. The provider report is left out for them.
-- **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
-  with the source CSV.
+- **Only Kaggle files are pinned.** Each Kaggle file must match its row count and SHA-256. A client CSV
+  is checked against its column contract, but its totals are not compared with the file.
 - **Repeated claims are caught only by `claim_id`.** A client file without that column, or the
   insurance charges and healthcare admissions Kaggle files, which have none, can still hold the same
   claim twice.
