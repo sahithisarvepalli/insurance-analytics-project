@@ -25,6 +25,7 @@ jobs:
       contents: write # create the draft
     env:
       GH_TOKEN: ${{ github.token }}
+      CI_WORKFLOW: ci-postgres.yml
       BUMP: ${{ inputs.bump }}
       GIT_CLIFF: git-cliff==2.14.2
     steps:
@@ -36,7 +37,7 @@ jobs:
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Run this on main"
-          ci=$(gh run list --workflow ci-postgres.yml --branch main --event push --limit 1 \
+          ci=$(gh run list --workflow "$CI_WORKFLOW" --branch main --event push --limit 1 \
             --json status,conclusion --jq '.[0] | .status + " " + .conclusion')
           [[ "$ci" == "completed success" ]] || fail "The last CI run on main is not green: $ci"
           draft=$(gh release list --json tagName,isDraft --jq '[.[] | select(.isDraft).tagName] | join(", ")')
