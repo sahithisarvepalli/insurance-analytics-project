@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 import pytest
+import yaml
 from sqlalchemy import create_engine, text
 
 from src.utils import get_engine
@@ -25,3 +27,17 @@ def empty_database(monkeypatch):
     finally:
         with admin.connect() as con:
             con.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+
+
+@pytest.fixture
+def kaggle_config(tmp_path) -> str:
+    """Return config/kaggle.yaml without its pins, for small stand-ins of the Kaggle files."""
+    with open(
+        Path(__file__).resolve().parents[2] / "config" / "kaggle.yaml", encoding="utf-8"
+    ) as fh:
+        config = yaml.safe_load(fh)
+    for dataset in config["datasets"].values():
+        dataset.pop("pins", None)
+    path = tmp_path / "kaggle-unpinned.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return str(path)
