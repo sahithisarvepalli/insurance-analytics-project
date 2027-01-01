@@ -5,8 +5,6 @@ Runs both Kaggle layouts through their real config, from a small cached file.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import duckdb
 import pandas as pd
 import pytest
@@ -21,7 +19,6 @@ from src.report import main as write_workbook
 from src.transform import run_transform
 from src.utils import get_engine
 
-_CONFIG = Path(__file__).resolve().parents[2] / "config" / "kaggle.yaml"
 _NOT_IN_SOURCE = "billed_amount, allowed_amount, diagnosis_code, procedure_code, place_of_service"
 
 
@@ -74,7 +71,7 @@ def _admissions() -> pd.DataFrame:
     ],
 )
 def test_missing_columns_are_not_reported(
-    dataset, source, amount, sheets, left_out, empty_database, tmp_path, monkeypatch
+    dataset, source, amount, sheets, left_out, empty_database, kaggle_config, tmp_path, monkeypatch
 ):
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "data" / "kaggle" / dataset
@@ -82,7 +79,7 @@ def test_missing_columns_are_not_reported(
     source.to_csv(path, index=False)
     out = str(tmp_path / "out")
 
-    load_from_kaggle(str(_CONFIG), dataset.split("/", maxsplit=1)[0], "2026-01-01")
+    load_from_kaggle(kaggle_config, dataset.split("/", maxsplit=1)[0], "2026-01-01")
     run_transform(out, "2026-01-01")
     run_model(out, "2026-01-01")
     run_dw_load("dw.duckdb", report_dir=out, output_dir=out, run_date="2026-01-01")
@@ -112,12 +109,14 @@ def test_missing_columns_are_not_reported(
 
 
 @pytest.mark.integration
-def test_a_few_missing_dates_still_stop_the_load(empty_database, tmp_path, monkeypatch):
+def test_a_few_missing_dates_still_stop_the_load(
+    empty_database, kaggle_config, tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "data" / "kaggle" / "healthcare_admissions" / "healthcare_dataset.csv"
     path.parent.mkdir(parents=True)
     _admissions().to_csv(path, index=False)
-    load_from_kaggle(str(_CONFIG), "healthcare_admissions", "2026-01-01")
+    load_from_kaggle(kaggle_config, "healthcare_admissions", "2026-01-01")
     with get_engine().begin() as con:
         con.execute(text("UPDATE insurance.claim SET service_date = NULL WHERE member_id = 1"))
     out = str(tmp_path / "out")

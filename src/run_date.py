@@ -18,7 +18,9 @@ import os
 from datetime import datetime
 
 import pandas as pd
+import yaml
 
+from .paths import safe_path
 from .utils import logger
 
 RUN_DATE_ENV = "RUN_DATE"
@@ -62,8 +64,14 @@ def last_date(run_date: pd.Timestamp) -> pd.Timestamp:
 
 
 def age_on(dob: pd.Series, run_date: pd.Timestamp) -> pd.Series:
-    """Age in whole years on *run_date* (same formula the pipeline has always used)."""
-    return (run_date - dob).dt.days // 365
+    """Age in whole years on *run_date*: birthdays passed, as sas-analytics-project counts it.
+
+    Whole days // 365 ignored leap days and made people a year older up to age/4 days early.
+    """
+    not_yet = (dob.dt.month > run_date.month) | (
+        (dob.dt.month == run_date.month) & (dob.dt.day > run_date.day)
+    )
+    return run_date.year - dob.dt.year - not_yet.astype(int)
 
 
 def age_band(age: pd.Series) -> pd.Series:
@@ -71,9 +79,23 @@ def age_band(age: pd.Series) -> pd.Series:
     return pd.cut(
         age,
         bins=[0, 18, 30, 45, 60, 200],
-        labels=["0-18", "19-30", "31-45", "46-60", "60+"],
+        labels=["0-18", "19-30", "31-45", "46-60", "61+"],
         include_lowest=True,
     )
+
+
+def client_as_of(client: str, clients_dir: str = "config/clients") -> str:
+    """Return the client's ``data_as_of``, or ``""`` when its claims run up to today.
+
+    A client whose claims stop in the past ages its members on that date. CI and
+    ``make pipeline-client`` both read it here, so a local run matches CI.
+    """
+    path = safe_path(f"{client}.yaml", base=clients_dir)
+    if not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8") as fh:
+        value = (yaml.safe_load(fh) or {}).get("data_as_of") or ""
+    return resolve_run_date(str(value)).strftime(_FORMAT) if value else ""
 
 
 def add_run_date_argument(parser: argparse.ArgumentParser) -> None:
@@ -83,3 +105,14 @@ def add_run_date_argument(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=f"Date the run is for, YYYY-MM-DD. Default: ${RUN_DATE_ENV}, else today.",
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Print a client's ``data_as_of``, or nothing, for the workflow and the Makefile."""
+    ap = argparse.ArgumentParser(description="Print the date a client's claims are aged on.")
+    ap.add_argument("--client", required=True, help="Client ID, such as client_c.")
+    print(client_as_of(ap.parse_args(argv).client))
+
+
+if __name__ == "__main__":
+    main()

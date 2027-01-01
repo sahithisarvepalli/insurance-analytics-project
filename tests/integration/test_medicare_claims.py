@@ -17,7 +17,6 @@ from src.source_data import read_amount_name
 from src.transform import run_transform
 from src.utils import get_engine
 
-_CONFIG = Path(__file__).resolve().parents[2] / "config" / "kaggle.yaml"
 _AS_OF = "2009-12-31"
 _CONDITIONS = (
     "Alzheimer Heartfailure KidneyDisease Cancer ObstrPulmonary Depression Diabetes "
@@ -70,12 +69,12 @@ def _write_source(folder: Path) -> None:
 
 
 @pytest.mark.integration
-def test_medicare_claims_reach_every_stage(empty_database, tmp_path, monkeypatch):
+def test_medicare_claims_reach_every_stage(empty_database, kaggle_config, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _write_source(tmp_path / "data" / "kaggle" / "medicare_synthetic")
     out = str(tmp_path / "out")
 
-    load_from_kaggle(str(_CONFIG), "medicare_synthetic", _AS_OF)
+    load_from_kaggle(kaggle_config, "medicare_synthetic", _AS_OF)
     run_transform(out, _AS_OF)
     run_dw_load("dw.duckdb", report_dir=out, output_dir=out, run_date=_AS_OF)
 
@@ -91,7 +90,7 @@ def test_medicare_claims_reach_every_stage(empty_database, tmp_path, monkeypatch
     # The diagnosis keeps its leading zero. The procedure code is ambiguous, so it is not loaded.
     assert [tuple(r) for r in inpatient] == [("CLM1", "B1", "Female", "CA", "0389", None, 7000.0)]
     assert read_amount_name(out) == "reimbursed amount"
-    assert set(pd.read_csv(f"{out}/kpis.csv")["age_band"]) == {"60+"}
+    assert set(pd.read_csv(f"{out}/kpis.csv")["age_band"]) == {"61+"}
 
     providers = pd.read_csv(f"{out}/provider_summary.csv").set_index("source_id")
     assert providers[["claims", "members", "paid_total"]].to_dict("index") == {

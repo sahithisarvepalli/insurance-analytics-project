@@ -55,6 +55,8 @@ def _build_features(
     """Add age on the run date and the high-cost flag (top 10% of paid total); return (X, y).
 
     X holds only the features the source has. If it has ages, members without one are left out.
+    This flag sizes the split and the minimum count; the model's own labels use the training
+    members' cut-off (``_split_members``).
     """
     df["age"] = age_on(df["dob"], resolve_run_date(run_date))
 
@@ -99,14 +101,36 @@ def _build_pipeline(features: list[str]) -> Pipeline:
     )
 
 
-def _measure(model: Pipeline, X: pd.DataFrame, y: pd.Series) -> list[tuple[str, str, str]]:
+def _split_members(
+    X: pd.DataFrame, y: pd.Series, paid: pd.Series
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
+    """Hold back 20% of members and label both parts with the training members' 90th percentile.
+
+    The split is stratified on *y*, the label over all members, only so both parts get
+    their share of high-cost members. The cut-off itself comes from training members, so
+    the test members play no part in what counts as high-cost.
+    """
+    x_train, x_test = train_test_split(X, test_size=_TEST_SHARE, stratify=y, random_state=42)
+    thresh = np.quantile(paid.loc[x_train.index], 0.9)
+    y_train = (paid.loc[x_train.index] > thresh).astype(int)
+    y_test = (paid.loc[x_test.index] > thresh).astype(int)
+    return x_train, x_test, y_train, y_test
+
+
+def _measure(
+    model: Pipeline, X: pd.DataFrame, y: pd.Series, paid: pd.Series
+) -> list[tuple[str, str, str]]:
     """Train on 80% of members and return ``(measure, result, meaning)`` rows for the rest.
 
     Accuracy is left out: calling nobody high-cost is already 90% accurate.
     """
-    x_train, x_test, y_train, y_test = train_test_split(
-        X, y, test_size=_TEST_SHARE, stratify=y, random_state=42
-    )
+    x_train, x_test, y_train, y_test = _split_members(X, y, paid)
+    # The training cut-off can be above the one that sized the split, so count again.
+    fewest = round(_MIN_HIGH_COST * _TEST_SHARE)
+    if y_test.sum() < fewest:
+        problem = f"Fewer than {fewest} high-cost members to test on"
+        logger.warning("Model not trained: %s", problem)
+        return [("Model", "Not trained", problem)]
     model.fit(x_train, y_train)
     flagged = model.predict(x_test)
     auc = roc_auc_score(y_test, model.predict_proba(x_test)[:, 1])
@@ -162,7 +186,8 @@ def run_model(output_dir: str = "outputs", run_date: pd.Timestamp | str | None =
         logger.warning("Model not trained: %s", problem)
         rows = [("Model", "Not trained", problem)]
     else:
-        rows = _measure(_build_pipeline(list(X.columns)), X, y)
+        paid = df.loc[X.index, "paid_total"]
+        rows = _measure(_build_pipeline(list(X.columns)), X, y, paid)
         logger.info("Model on %s: %s", list(X.columns), {name: value for name, value, _ in rows})
     os.makedirs(output_dir, exist_ok=True)
     pd.DataFrame(rows, columns=["measure", "result", "meaning"]).to_csv(

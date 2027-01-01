@@ -21,6 +21,8 @@ Usage
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import logging
 import os
 import pathlib
@@ -35,6 +37,7 @@ from .source_data import amount_name
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CONFIG = "config/kaggle.yaml"
+_SOURCE_NAME = "Kaggle source"  # how an error names the file
 _CODE_COLUMNS = ("diagnosis_code", "procedure_code")
 
 # A Kaggle file has fewer columns than a client file: missing IDs are made up and other
@@ -257,6 +260,45 @@ def _needs_download(dest_dir: str, files: dict) -> bool:
     return not any(f.lower().endswith(".csv") for f in os.listdir(dest_dir))
 
 
+def _file_pin(path: str) -> dict:
+    """Return the data row count and SHA-256 of the file at *path*."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    with open(path, newline="", encoding="utf-8") as fh:
+        rows = max(sum(1 for _ in csv.reader(fh)) - 1, 0)
+    return {"rows": rows, "sha256": digest.hexdigest()}
+
+
+def _check_pins(dest_dir: str, files: dict, pins: dict | None) -> None:
+    """Raise ``SourceFileError`` if a file is not the version its figures were checked against.
+
+    Kaggle serves the newest version of a dataset. Without a pin, an upstream edit would
+    publish different figures from a green run. A new version is taken on purpose, by
+    updating ``pins`` in ``config/kaggle.yaml``.
+    """
+    if not pins:
+        return
+    problems = []
+    for _, _, filename in _role_paths(files):
+        expected = pins.get(filename)
+        if expected is None:
+            problems.append(f"{filename}: no pin in config/kaggle.yaml")
+            continue
+        path = os.path.join(dest_dir, filename)
+        if not os.path.exists(path):
+            continue  # _load_role_files names the missing file
+        found = _file_pin(path)
+        if found != {"rows": int(expected["rows"]), "sha256": str(expected["sha256"])}:
+            problems.append(
+                f"{filename}: expected {expected['rows']} rows and SHA-256 {expected['sha256']}, "
+                f"found {found['rows']} rows and SHA-256 {found['sha256']}"
+            )
+    if problems:
+        raise SourceFileError(_SOURCE_NAME, dest_dir, problems)
+
+
 def _load_role_files(
     dest_dir: str,
     files: dict,
@@ -290,7 +332,7 @@ def _load_role_files(
     if len(parts.get("claims", ())) > 1:
         repeated = repeated_claims(result["claims"])
         if repeated:
-            raise SourceFileError("Kaggle source", dest_dir, repeated)
+            raise SourceFileError(_SOURCE_NAME, dest_dir, repeated)
     return result
 
 
@@ -305,7 +347,7 @@ def _read_source(
     df = raw.rename(columns=col_map)
     problems = _missing_mapped_columns(raw, col_map) + _check_source(df, role, run_date)
     if problems:
-        raise SourceFileError("Kaggle source", path, problems)
+        raise SourceFileError(_SOURCE_NAME, path, problems)
     return df
 
 
@@ -498,6 +540,8 @@ def load_kaggle_data(
     else:
         logger.info("Using cached Kaggle data from %s", dest_dir)
 
+    options = _dataset_options(config_path, active_dataset)
+    _check_pins(dest_dir, files, options.get("pins"))
     result = _load_role_files(dest_dir, files, col_maps, run_date)
 
     if "claims" not in result:
@@ -506,7 +550,6 @@ def load_kaggle_data(
             "Check the 'files' section in config/kaggle.yaml."
         )
 
-    options = _dataset_options(config_path, active_dataset)
     _apply_value_maps(result, options.get("value_map", {}))
     result = _ensure_claims_keys(result, run_date)
 

@@ -176,7 +176,8 @@ It learns from 80% of members and is scored on the other 20%. Three details are 
   the model learns to say "no" to everyone.
 - **A fixed seed.** The random split is the same each time, so a rerun gives the same scores.
 - **It can refuse.** With fewer than 55 high-cost members it is not trained, because 20% of them would be
-  fewer than 11 people. The report then says "Not trained".
+  fewer than 11 people. It also stops if fewer than 11 of the members held back turn out high-cost. The
+  report then says "Not trained".
 
 On the live site Acme scores an AUC of 0.98, helped by a column that says who smokes. MedTrust scores 0.50, no
 better than a coin toss. Medicare scores 0.78 with the members' chronic conditions, and 0.54 without them.

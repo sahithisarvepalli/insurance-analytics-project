@@ -72,6 +72,7 @@ conditions counts in both.
 status, smoking and chronic conditions. A feature the source lacks is not used.
 
 - 20% of members are held back, with a fixed seed, and every score comes from them.
+- The top-10% cut-off is worked out on training members only, so test members do not set their own labels.
 - Only 10% of members are high-cost, so both classes weigh the same in training.
 - A region with fewer than 100 training members joins the other small ones.
 - Each chronic condition is its own yes/no feature. A member with none listed counts as not having it.
@@ -136,12 +137,11 @@ These load without an error:
 
 - **Acme and MedTrust have made-up IDs.** Their Kaggle files have no member or provider IDs, so each claim
   is its own member and all claims share provider 1. The provider report is left out for them.
-- **The source file is not reconciled.** Totals must match from PostgreSQL onwards, but are not compared
-  with the source CSV.
+- **Only Kaggle files are pinned.** Each Kaggle file must match its row count and SHA-256. A client CSV
+  is checked against its column contract, but its totals are not compared with the file.
 - **Repeated claims are caught only by `claim_id`.** A client file without that column, or the
   insurance charges and healthcare admissions Kaggle files, which have none, can still hold the same
   claim twice.
 - **No history.** Each run is a full refresh, so `dim_member` holds only the latest values.
-- **Age is days // 365.** Ignoring leap days makes a member a year older a few days early.
 
 Planned fixes: [vision.md](vision.md#roadmap).

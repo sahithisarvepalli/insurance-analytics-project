@@ -70,6 +70,9 @@ RUN_DATE=2026-12-08 make pipeline-local    # or --run-date 2026-12-08 on one sta
 
 Loading turns ages into birth dates, so set the same `RUN_DATE` on `make kaggle-load` or on `src.load`.
 
+`make pipeline-client` and CI use a client's `data_as_of` instead of today when its YAML has one, so
+client_c's 2009 claims are aged on 2009-12-31. `RUN_DATE=...` still wins.
+
 ## Tests
 
 ```bash
